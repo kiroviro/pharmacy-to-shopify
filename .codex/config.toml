@@ -1,0 +1,6 @@
+[mcp_servers.puppeteer]
+args = [
+    "-y",
+    "@modelcontextprotocol/server-puppeteer",
+]
+command = "npx"

@@ -233,7 +233,7 @@ All in `config/`:
 - `Blog.articlesCount` in Liquid — platform-level property with no argument syntax; no fix possible in Liquid code
 
 **IVF products (2026-04-13):** 13 prescription-only IVF products on viapharma.us. Scripts: `scripts/create_ivf_products.py` (use `--skip-existing`), `scripts/add_ivf_images.py`. Collection `in-vitro` (ID: 676328440145), rule: `tag = ivf`. All IVF products must have `inventory_management=null` — critical, otherwise `featured-collection.liquid:138` filters them out as unavailable.
-- **Homepage:** `ivf_hero_banner` → `ivf_featured_collection` (in `templates/index.json`, after `likvidatsii-homepage`)
+- **Homepage:** exactly two IVF sections, in order — `ivf_hero_banner` → `ivf_featured_collection` (in `templates/index.json`, after `likvidatsii-homepage`). The 3-column info cards were **reverted from the homepage** and now live only on the collection page (below).
 - **Collection page only:** 3-column info cards (map, contact, Rx info) via `custom-liquid` sections in `templates/collection.in-vitro.json` — do NOT add these to homepage
 - **Theme files:** `sections/ivf-pharmacy-cta.liquid`, `templates/product.ivf.json`, `templates/collection.in-vitro.json`, `templates/page.ivf-apteka.json`
 
