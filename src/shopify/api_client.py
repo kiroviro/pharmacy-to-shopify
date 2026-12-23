@@ -8,12 +8,42 @@ Handles authentication, rate limiting, and error handling.
 from __future__ import annotations
 
 import logging
+import math
 import time
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 from urllib.parse import urljoin
 
 import requests
 
 logger = logging.getLogger(__name__)
+
+MAX_RETRY_WAIT_SECONDS = 60.0
+
+
+def retry_wait_seconds(header: str | None, fallback: float, now: datetime | None = None) -> float:
+    """Seconds to wait before a retry, from a Retry-After header.
+
+    The header is either a number of seconds ("2", "2.0") or an HTTP-date.
+    A missing or unreadable header gives `fallback`. The result is never
+    negative and never above MAX_RETRY_WAIT_SECONDS.
+    """
+    seconds = fallback
+    if header is not None:
+        try:
+            seconds = float(header)
+        except (TypeError, ValueError):
+            try:
+                retry_at = parsedate_to_datetime(header)
+            except (TypeError, ValueError):
+                retry_at = None
+            if retry_at is not None:
+                if retry_at.tzinfo is None:
+                    retry_at = retry_at.replace(tzinfo=timezone.utc)
+                seconds = (retry_at - (now or datetime.now(timezone.utc))).total_seconds()
+        if not math.isfinite(seconds):
+            seconds = fallback
+    return min(max(seconds, 0.0), MAX_RETRY_WAIT_SECONDS)
 
 
 class ShopifyAPIClient:
@@ -127,8 +157,8 @@ class ShopifyAPIClient:
 
                 # Retry on rate limiting or server errors
                 if response.status_code in self.RETRYABLE_STATUS_CODES:
-                    retry_after = int(response.headers.get("Retry-After", 2 ** attempt))
-                    logger.warning("HTTP %d on %s, retry %d/%d in %ds...",
+                    retry_after = retry_wait_seconds(response.headers.get("Retry-After"), fallback=2 ** attempt)
+                    logger.warning("HTTP %d on %s, retry %d/%d in %.1fs...",
                                    response.status_code, endpoint, attempt + 1,
                                    self.MAX_RETRIES, retry_after)
                     time.sleep(retry_after)
@@ -185,8 +215,8 @@ class ShopifyAPIClient:
 
                 # Retry on rate limiting or server errors
                 if response.status_code in self.RETRYABLE_STATUS_CODES:
-                    retry_after = int(response.headers.get("Retry-After", 2 ** attempt))
-                    logger.warning("HTTP %d on GraphQL, retry %d/%d in %ds...",
+                    retry_after = retry_wait_seconds(response.headers.get("Retry-After"), fallback=2 ** attempt)
+                    logger.warning("HTTP %d on GraphQL, retry %d/%d in %.1fs...",
                                    response.status_code, attempt + 1,
                                    self.MAX_RETRIES, retry_after)
                     time.sleep(retry_after)

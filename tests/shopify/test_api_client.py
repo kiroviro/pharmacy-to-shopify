@@ -1,10 +1,11 @@
 """Tests for src/shopify/api_client.py"""
 
+from datetime import datetime, timezone
 from unittest.mock import MagicMock, patch
 
 import pytest
 
-from src.shopify.api_client import ShopifyAPIClient
+from src.shopify.api_client import MAX_RETRY_WAIT_SECONDS, ShopifyAPIClient, retry_wait_seconds
 
 
 @pytest.fixture
@@ -256,3 +257,44 @@ class TestTestConnection:
 
         with patch.object(client.session, "get", return_value=mock_response):
             assert client.test_connection() is False
+
+
+NOW = datetime(2026, 1, 1, 12, 0, 0, tzinfo=timezone.utc)
+
+
+class TestRetryWaitSeconds:
+    @pytest.mark.parametrize(
+        "header, expected",
+        [
+            ("3", 3.0),
+            ("2.0", 2.0),
+            ("Thu, 01 Jan 2026 12:00:10 GMT", 10.0),
+            ("Thu, 01 Jan 2026 11:59:00 GMT", 0.0),  # date in the past
+            ("-5", 0.0),
+            ("9999", MAX_RETRY_WAIT_SECONDS),
+            ("Fri, 02 Jan 2026 12:00:00 GMT", MAX_RETRY_WAIT_SECONDS),
+            (None, 4.0),  # no header: fallback
+            ("soon", 4.0),
+            ("nan", 4.0),
+            ("inf", 4.0),
+        ],
+    )
+    def test_number_date_cap_and_fallback(self, header, expected):
+        assert retry_wait_seconds(header, fallback=4.0, now=NOW) == expected
+
+    @pytest.mark.parametrize("call", ["rest", "graphql"])
+    def test_fractional_retry_after_does_not_crash_the_request(self, client, call):
+        rate_limited = MagicMock(status_code=429, headers={"Retry-After": "2.0"})
+        success = MagicMock(status_code=200)
+        success.json.return_value = {"data": {"ok": True}}
+
+        with patch.object(client.session, "get", side_effect=[rate_limited, success]), \
+                patch.object(client.session, "post", side_effect=[rate_limited, success]), \
+                patch("src.shopify.api_client.time.sleep") as sleep:
+            if call == "rest":
+                result = client.rest_request("GET", "shop.json")
+            else:
+                result = client.graphql_request("{ ok }")
+
+        assert result
+        sleep.assert_called_once_with(2.0)
