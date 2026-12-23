@@ -6,14 +6,16 @@ Before anything is sent the target theme is looked up on the store and its
 role is printed. A push to the live theme (role "main") needs --live; without
 it the script stops. An unknown theme id stops the script too.
 
-Text files are uploaded with the line endings they have on disk.
+config/settings_data.json holds the theme editor state and is never pushed
+unless --with-settings-data is given. Text files are uploaded with the line
+endings they have on disk.
 
 Usage:
     # Push one or more specific files to the live theme
     python scripts/push_theme.py assets/component-card.css --live
     python scripts/push_theme.py sections/multicolumn.liquid templates/index.json --live
 
-    # Push all files in the theme repo
+    # Push all files in the theme repo (settings_data.json is left out)
     python scripts/push_theme.py --all --live
 
     # Preview what would be pushed without sending (does not contact the store)
@@ -38,6 +40,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 from src.common.credentials import load_shopify_credentials
 from src.shopify.api_client import ShopifyAPIClient
 from src.shopify.theme_pusher import (
+    SETTINGS_DATA_KEY,
     ThemePusher,
     ThemePushRefused,
     describe_theme,
@@ -83,6 +86,11 @@ def main() -> None:
         action="store_true",
         help="Required to push to the live theme (role 'main'). Without it a push to the live theme stops.",
     )
+    parser.add_argument(
+        "--with-settings-data",
+        action="store_true",
+        help=f"Allow pushing {SETTINGS_DATA_KEY}. It replaces everything set in the theme editor.",
+    )
     args = parser.parse_args()
 
     client = None
@@ -99,9 +107,23 @@ def main() -> None:
         sys.exit(1)
 
     theme_id = args.theme or DEFAULT_THEME_ID
-    pusher = ThemePusher(client=client, theme_id=theme_id, theme_dir=THEME_DIR)
+    pusher = ThemePusher(
+        client=client,
+        theme_id=theme_id,
+        theme_dir=THEME_DIR,
+        allow_settings_data=args.with_settings_data,
+    )
 
     files = pusher.collect_theme_files() if args.all else [THEME_DIR / f for f in args.files]
+
+    refused = [f for f in files if pusher.refuses(f)]
+    if refused and not args.all:
+        print(f"[error] {SETTINGS_DATA_KEY} holds the theme editor state; a stale copy wipes the settings made there.")
+        print("        Nothing was pushed. Pass --with-settings-data to push it on purpose.")
+        sys.exit(1)
+    if refused:
+        print(f"[skip] {SETTINGS_DATA_KEY} is left out of --all (pass --with-settings-data to include it)")
+        files = [f for f in files if f not in refused]
 
     if client:
         # Look the theme up before anything is sent: the id may be stale or live.

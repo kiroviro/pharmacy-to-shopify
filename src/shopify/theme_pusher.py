@@ -22,6 +22,10 @@ BINARY_EXTENSIONS = {
 
 LIVE_ROLE = "main"
 
+# Holds the whole theme-editor state. Pushing a stale local copy wipes the
+# settings the store owner made in the theme editor.
+SETTINGS_DATA_KEY = "config/settings_data.json"
+
 
 class ThemePushRefused(Exception):
     """The push must not go ahead; the message says why."""
@@ -70,10 +74,16 @@ class ThemePusher:
         client: ShopifyAPIClient,
         theme_id: str,
         theme_dir: Path,
+        allow_settings_data: bool = False,
     ) -> None:
         self.client = client
         self.theme_id = theme_id
         self.theme_dir = theme_dir
+        self.allow_settings_data = allow_settings_data
+
+    def refuses(self, file_path: Path) -> bool:
+        """True for config/settings_data.json unless pushing it was explicitly allowed."""
+        return self.theme_key(file_path) == SETTINGS_DATA_KEY and not self.allow_settings_data
 
     def theme_key(self, file_path: Path) -> str:
         """Convert absolute path to Shopify asset key, e.g. 'assets/component-card.css'."""
@@ -95,6 +105,10 @@ class ThemePusher:
         Returns True on success (or dry run), False on error or missing file.
         """
         key = self.theme_key(file_path)
+
+        if self.refuses(file_path):
+            print(f"  [refused] {key}  (theme editor state; pass --with-settings-data to push it)")
+            return False
 
         if not file_path.exists():
             print(f"  [skip]  {key}  (file not found)")

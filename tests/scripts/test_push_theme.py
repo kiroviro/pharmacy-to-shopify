@@ -197,6 +197,22 @@ def test_text_file_keeps_windows_line_endings(tmp_path):
     assert asset["value"].encode("utf-8") == original
 
 
+# ── config/settings_data.json ────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("allow_settings_data, pushed", [(False, False), (True, True)])
+def test_settings_data_is_pushed_only_when_allowed(tmp_path, allow_settings_data, pushed):
+    client = MagicMock()
+    client.rest_request.return_value = {"asset": {}}
+    pusher = ThemePusher(client, "111", tmp_path, allow_settings_data=allow_settings_data)
+    settings_file = tmp_path / "config" / "settings_data.json"
+    settings_file.parent.mkdir()
+    settings_file.write_text("{}", encoding="utf-8")
+
+    assert pusher.push_file(settings_file) is pushed
+    assert client.rest_request.called is pushed
+
+
 # ── target theme ─────────────────────────────────────────────────────────────
 
 THEMES = [
@@ -252,11 +268,16 @@ class TestResolveTargetTheme:
         (["assets/a.css"], 1, []),  # default theme is live: --live is required
         (["--theme", "222", "assets/a.css"], 0, ["assets/a.css"]),
         (["--theme", "333", "assets/a.css"], 1, []),  # unknown theme id
+        (["--live", "assets/a.css", "config/settings_data.json"], 1, []),
+        (["--live", "--with-settings-data", "config/settings_data.json"], 0, ["config/settings_data.json"]),
+        (["--live", "--all"], 0, ["assets/a.css"]),  # --all leaves settings_data.json out
     ],
 )
 def test_command_line(monkeypatch, tmp_path, arguments, exit_code, pushed_keys):
     (tmp_path / "assets").mkdir()
     (tmp_path / "assets" / "a.css").write_text("a {}", encoding="utf-8")
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config" / "settings_data.json").write_text("{}", encoding="utf-8")
     client = _store()
     monkeypatch.setattr(push_theme, "load_shopify_credentials", lambda: ("test-store", "x"))
     monkeypatch.setattr(push_theme, "ShopifyAPIClient", lambda shop, access_token: client)
