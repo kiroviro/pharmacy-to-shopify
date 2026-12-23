@@ -3,7 +3,9 @@
 Tag discounted products in Shopify.
 
 Scans all products and adds/removes a "Намаление" tag based on whether
-any variant has compare_at_price > price.
+any variant has compare_at_price > price, and a "Намаление 20+" tag based on
+whether any variant is reduced by 20% or more. Products tagged
+"само-в-аптека" get neither tag.
 
 Usage:
     python scripts/tag_discounted_products.py              # Tag products
@@ -19,7 +21,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from src.common.credentials import load_shopify_credentials
 from src.common.log_config import setup_logging
-from src.shopify.tagger import DiscountTagger
+from src.shopify.tagger import DEEP_DISCOUNT_TAG, DiscountTagger
 
 logger = logging.getLogger(__name__)
 
@@ -48,6 +50,7 @@ def main():
     print("=" * 60)
     print(f"  Shop: {shop}")
     print(f"  Tag: {args.tag}")
+    print(f"  Tag (20% or more): {DEEP_DISCOUNT_TAG}")
     print(f"  Dry run: {args.dry_run}")
 
     tagger = DiscountTagger(

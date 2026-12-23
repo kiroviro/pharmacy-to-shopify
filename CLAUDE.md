@@ -62,6 +62,7 @@ discover_urls.py → bulk_extract.py → validate_crawl.py → cleanup_tags.py
 and discount visibility tooling. **Ongoing pricing and repricing** is managed by `viapharma-pricing`
 (Phoenix B2B wholesale prices, promos, cosmetics, new product import). After any viapharma-pricing
 repricing run, execute `scripts/tag_discounted_products.py` here to sync the "Намаление" tag.
+The same run keeps the tag "Намаление 20+" (a variant reduced by 20% or more; products tagged "само-в-аптека" get neither tag): it feeds the smart collection `namaleniya-20` and the home page row "Намаления над 20%". Nothing runs the script on a schedule.
 
 ## Scripts
 

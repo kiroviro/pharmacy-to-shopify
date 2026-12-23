@@ -2,7 +2,11 @@
 
 from unittest.mock import MagicMock
 
-from src.shopify.tagger import DiscountTagger
+import pytest
+
+from src.shopify.tagger import DEEP_DISCOUNT_TAG, EXCLUDED_TAG, DiscountTagger
+
+MAIN_TAG = "Намаление"
 
 
 def _tagger(dry_run: bool = True) -> DiscountTagger:
@@ -131,6 +135,80 @@ class TestClassifyProduct:
             },
         }
         assert tagger.classify_product(product) == "add"
+
+
+# ---------------------------------------------------------------------------
+# tag_actions: the "Намаление 20+" tag and the excluded tag
+# ---------------------------------------------------------------------------
+
+
+def _product(prices: list[tuple], tags: list[str], number: int = 1) -> dict:
+    """A product with one variant per (compare_at, price) pair."""
+    return {
+        "id": f"gid://shopify/Product/{number}",
+        "tags": tags,
+        "variants": {"edges": [{"node": {"compareAtPrice": c, "price": p}} for c, p in prices]},
+    }
+
+
+@pytest.mark.parametrize(
+    ("prices", "tags", "expected"),
+    [
+        pytest.param([("100.00", "80.01")], [], {MAIN_TAG: "add"}, id="19.99-percent-main-tag-only"),
+        pytest.param([("100.00", "80.00")], [], {MAIN_TAG: "add", DEEP_DISCOUNT_TAG: "add"}, id="20-percent-both"),
+        pytest.param([("0.35", "0.28")], [MAIN_TAG], {DEEP_DISCOUNT_TAG: "add"}, id="20-percent-exact-in-cents"),
+        pytest.param(
+            [("10.00", "9.00"), ("10.00", "8.00")], [MAIN_TAG], {DEEP_DISCOUNT_TAG: "add"}, id="one-variant-is-enough"
+        ),
+        pytest.param([("100.00", "50.00")], [MAIN_TAG, DEEP_DISCOUNT_TAG], {}, id="already-correct"),
+        pytest.param(
+            [("100.00", "80.01")], [MAIN_TAG, DEEP_DISCOUNT_TAG], {DEEP_DISCOUNT_TAG: "remove"}, id="fell-below-20"
+        ),
+        pytest.param(
+            [(None, "80.00")],
+            [MAIN_TAG, DEEP_DISCOUNT_TAG],
+            {MAIN_TAG: "remove", DEEP_DISCOUNT_TAG: "remove"},
+            id="no-longer-reduced",
+        ),
+        pytest.param([("abc", "80.00")], [], {}, id="unreadable-price"),
+        pytest.param([("100.00", "50.00")], [EXCLUDED_TAG], {}, id="excluded-never-tagged"),
+        pytest.param(
+            [("100.00", "50.00")],
+            [EXCLUDED_TAG, MAIN_TAG, DEEP_DISCOUNT_TAG],
+            {MAIN_TAG: "remove", DEEP_DISCOUNT_TAG: "remove"},
+            id="excluded-loses-tags",
+        ),
+    ],
+)
+def test_tag_actions(prices, tags, expected):
+    assert _tagger().tag_actions(_product(prices, tags)) == expected
+
+
+def test_run_mutates_each_tag_separately():
+    """One page: #1 gains both tags, #2 loses the 20+ tag, #3 is correct."""
+    tagger = _tagger(dry_run=False)
+    page = {
+        "products": {
+            "edges": [
+                {"node": _product([("10.00", "5.00")], [], number=1)},
+                {"node": _product([("10.00", "9.00")], [MAIN_TAG, DEEP_DISCOUNT_TAG], number=2)},
+                {"node": _product([("10.00", "9.00")], [MAIN_TAG], number=3)},
+            ],
+            "pageInfo": {"hasNextPage": False},
+        }
+    }
+    tagger.client.graphql_request = MagicMock(side_effect=[page] + [{"t0": {"userErrors": []}}] * 3)
+
+    tagger.run()
+
+    mutations = {call.args[0].split("\n")[1] for call in tagger.client.graphql_request.call_args_list[1:]}
+    assert mutations == {
+        f't0: tagsAdd(id: "gid://shopify/Product/1", tags: ["{MAIN_TAG}"]) {{ userErrors {{ field message }} }}',
+        f't0: tagsAdd(id: "gid://shopify/Product/1", tags: ["{DEEP_DISCOUNT_TAG}"]) {{ userErrors {{ field message }} }}',
+        f't0: tagsRemove(id: "gid://shopify/Product/2", tags: ["{DEEP_DISCOUNT_TAG}"]) {{ userErrors {{ field message }} }}',
+    }
+    assert (tagger.total, tagger.added, tagger.removed, tagger.already_correct) == (3, 2, 1, 1)
+    assert tagger.changes[(DEEP_DISCOUNT_TAG, "tagsRemove")] == 1
 
 
 # ---------------------------------------------------------------------------
