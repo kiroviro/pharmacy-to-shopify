@@ -44,7 +44,8 @@ class ThemePusher:
         if file_path.suffix.lower() in BINARY_EXTENSIONS:
             encoded = base64.b64encode(file_path.read_bytes()).decode("utf-8")
             return {"key": key, "attachment": encoded}
-        return {"key": key, "value": file_path.read_text(encoding="utf-8")}
+        # Decode the bytes as they are: read_text() would turn CRLF into LF.
+        return {"key": key, "value": file_path.read_bytes().decode("utf-8")}
 
     def push_file(self, file_path: Path, dry_run: bool = False) -> bool:
         """

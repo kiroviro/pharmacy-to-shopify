@@ -178,3 +178,16 @@ class TestCollectThemeFiles:
         files = pusher.collect_theme_files()
 
         assert all(isinstance(f, __import__("pathlib").Path) for f in files)
+
+
+# ── line endings ─────────────────────────────────────────────────────────────
+
+
+def test_text_file_keeps_windows_line_endings(tmp_path):
+    original = b"<div>\r\n  {{ shop.name }}\r\n</div>\r\n"
+    liquid_file = tmp_path / "header.liquid"
+    liquid_file.write_bytes(original)
+
+    asset = _pusher(tmp_path).build_asset_payload(liquid_file)
+
+    assert asset["value"].encode("utf-8") == original
