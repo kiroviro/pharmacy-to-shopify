@@ -2,7 +2,7 @@
 # Used by pharmacy_extractor.py for generating SEO titles, descriptions, and Google Shopping fields
 
 store_name: "ViaPharma"
-title_max_length: 70
+title_max_length: 60
 description_max_length: 155
 
 google_shopping:

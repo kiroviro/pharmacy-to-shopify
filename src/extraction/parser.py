@@ -21,6 +21,7 @@ from bs4 import BeautifulSoup
 
 from ..common.config_loader import load_seo_settings
 from ..common.constants import EUR_TO_BGN
+from ..common.search_title import build_search_title
 from ..common.transliteration import generate_handle as transliterate_handle
 from ..models import ExtractedProduct, ProductImage
 from .brand_matcher import BrandMatcher
@@ -171,7 +172,7 @@ class PharmacyParser:
             application_form=extract_application_form(title),
             target_audience=extract_target_audience(categories, title),
             weight_grams=self._extract_weight(),
-            seo_title=self._generate_seo_title(title, brand, categories),
+            seo_title=self._generate_seo_title(title, brand),
             seo_description=self._generate_seo_description(title, brand, categories, sections),
             google_product_category=determine_google_category(categories, self._seo_settings),
             google_mpn=sku,
@@ -455,7 +456,7 @@ class PharmacyParser:
                 content = content[:idx].strip()
                 content_lower = content.lower()
 
-        return content[:1500]
+        return content
 
     def _extract_images(self) -> list[ProductImage]:
         """Extract product images."""
@@ -637,40 +638,14 @@ class PharmacyParser:
             return ""
         return transliterate_handle(title)[:200]
 
-    def _generate_seo_title(self, title: str, brand: str, categories: list[str]) -> str:
-        """Generate SEO title with progressive fallback."""
-        if not title:
-            return ""
-
-        store_name = self._seo_settings.get("store_name", "ViaPharma")
-        max_len = self._seo_settings.get("title_max_length", 70)
-        suffix = f" | {store_name}"
-
-        display_title = title
-        if brand and title.lower().startswith(brand.lower()):
-            display_title = title[len(brand):].lstrip(" -–—")
-
-        category = categories[0] if categories else ""
-
-        if brand and category:
-            candidate = f"{brand} {display_title} - {category}{suffix}"
-            if len(candidate) <= max_len:
-                return candidate
-
-        if brand:
-            candidate = f"{brand} {display_title}{suffix}"
-            if len(candidate) <= max_len:
-                return candidate
-
-        candidate = f"{title}{suffix}"
-        if len(candidate) <= max_len:
-            return candidate
-
-        available = max_len - len(suffix) - 3
-        if available > 0:
-            return f"{title[:available]}...{suffix}"
-
-        return title[:max_len]
+    def _generate_seo_title(self, title: str, brand: str) -> str:
+        """Brand + name + pack size + store suffix, cut at a word boundary (no "...")."""
+        return build_search_title(
+            title,
+            brand,
+            store_name=self._seo_settings.get("store_name", "ViaPharma"),
+            max_len=self._seo_settings.get("title_max_length", 60),
+        )
 
     @staticmethod
     def _format_product_name(title: str, brand: str) -> str:

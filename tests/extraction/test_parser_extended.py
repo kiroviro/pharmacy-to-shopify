@@ -163,9 +163,10 @@ class TestExtractTabContent:
         parser = _make_parser()
         assert parser._extract_tab_content("Какво представлява", "") == ""
 
-    def test_content_truncated_at_1500_chars(self):
+    def test_long_content_is_not_truncated(self):
+        """Regression: a 1500-char cap cut contraindications mid-sentence."""
         long_content = "A" * 2000
         page_text = f"Какво представлява\n{long_content}\nАктивни съставки\n"
         parser = _make_parser()
         result = parser._extract_tab_content("Какво представлява", page_text)
-        assert len(result) <= 1500
+        assert result == long_content

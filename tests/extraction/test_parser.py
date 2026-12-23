@@ -352,10 +352,3 @@ class TestExtractTabContent:
         content = parser._extract_tab_content("Какво представлява", page_text)
         assert "Полезен продукт" in content
         assert "магистър-фармацевт" not in content
-
-    def test_content_capped_at_1500_chars(self):
-        long_content = "Какво представлява\n" + "A" * 2000
-        soup = BeautifulSoup("<html><body></body></html>", "lxml")
-        parser = PharmacyParser(soup=soup, json_ld=None, url=URL)
-        content = parser._extract_tab_content("Какво представлява", long_content)
-        assert len(content) <= 1500

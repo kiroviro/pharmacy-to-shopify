@@ -73,3 +73,6 @@ proxies.txt
 
 # Manual price corrections stay on disk only
 data/benu.bg/corrected_prices.csv
+
+# Store backups: local only (they hold copies of the private theme and store data)
+data/backups/
