@@ -269,25 +269,9 @@ This compares live benu.bg prices with your Shopify store and generates a minima
 
 For hands-off price synchronization, set up a daily cron job to automatically monitor and sync prices:
 
-**Option 1: Price Monitor (Full Automation)**
+**Option 1: Price Monitor (report only)**
 
-```bash
-# Setup environment variables
-export SHOPIFY_SHOP="your-store-name"
-export SHOPIFY_ACCESS_TOKEN="your-admin-api-token"
-
-# Add to crontab (run daily at 3 AM)
-crontab -e
-
-# Add this line:
-0 3 * * * cd /Users/kiril/IdeaProjects/pharmacy-to-shopify && python3 scripts/price_monitor.py --auto-sync >> logs/price_sync.log 2>&1
-```
-
-**What it does:**
-- Fetches live prices from benu.bg
-- Compares with current Shopify prices
-- Automatically updates prices via Shopify Admin API
-- Logs all changes to `logs/price_sync.log`
+`scripts/price_monitor.py` is for report-only use now: a separate daily pricing job sets all store prices, so do not schedule it with `--auto-sync`.
 
 **Option 2: Price Sync (Manual Review)**
 
