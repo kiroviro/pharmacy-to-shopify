@@ -70,3 +70,6 @@ theme_export*
 proxies.txt
 .claude.local.md
 .playwright-mcp/
+
+# Manual price corrections stay on disk only
+data/benu.bg/corrected_prices.csv
