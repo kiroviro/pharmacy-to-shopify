@@ -218,6 +218,8 @@ class TestSameCurrency:
         ("source_price", "expected"),
         [
             (10.00, []),  # equal prices are no change
+            (10.26, []),  # within the 0.26 EUR tolerance
+            (10.27, [(10.00, 10.27)]),  # over the tolerance
         ],
     )
     def test_compares_store_and_source_without_conversion(self, source_price, expected):

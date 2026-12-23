@@ -184,7 +184,7 @@ def compare_prices(
         # Compare
         diff = source_eur - shopify_eur
         diff_pct = (diff / shopify_eur) * 100 if shopify_eur else 0
-        tolerance = max(0.50, shopify_eur * 0.02)  # 2% or 0.50 BGN
+        tolerance = max(0.26, shopify_eur * 0.02)  # 2% or 0.26 EUR (was 0.50 BGN)
 
         if abs(diff) <= tolerance:
             status = "MATCH"

@@ -232,7 +232,7 @@ class PriceMonitor:
                 shopify_price, shopify_error = shopify_prices[handle]
                 if shopify_price and benu_eur:
                     diff = abs(shopify_price - benu_eur)
-                    tolerance = max(0.50, benu_eur * 0.02)  # 2% or 0.50 BGN
+                    tolerance = max(0.26, benu_eur * 0.02)  # 2% or 0.26 EUR (was 0.50 BGN)
 
                     if diff > tolerance:
                         change_pct = ((benu_eur - shopify_price) / shopify_price) * 100
