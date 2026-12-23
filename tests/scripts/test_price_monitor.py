@@ -204,6 +204,11 @@ class TestCompareMonitorPrices:
 # ── Same currency on both sides (store base currency is EUR since 2026-03-09) ─
 
 
+def _product_lookup(product_id: str, variant_id: str) -> dict:
+    """Response of the productByHandle lookup that precedes a price update."""
+    return {"productByHandle": {"id": product_id, "variants": {"edges": [{"node": {"id": variant_id}}]}}}
+
+
 class TestSameCurrency:
     def _compare(self, source_price: float) -> tuple[PriceMonitor, list[PriceChange]]:
         monitor = PriceMonitor()
@@ -230,15 +235,15 @@ class TestSameCurrency:
     def test_sync_writes_the_source_price(self):
         monitor, changes = self._compare(12.00)
         monitor.shopify_client.graphql_request.side_effect = [
-            {"productByHandle": {"variants": {"edges": [{"node": {"id": "gid://shopify/ProductVariant/1"}}]}}},
-            {"productVariantUpdate": {"productVariant": {"id": "gid://shopify/ProductVariant/1"}, "userErrors": []}},
+            _product_lookup("gid://shopify/Product/9", "gid://shopify/ProductVariant/1"),
+            {"productVariantsBulkUpdate": {"productVariants": [{"id": "gid://shopify/ProductVariant/1"}], "userErrors": []}},
         ]
 
         with patch("scripts.price_monitor.time.sleep"), patch("scripts.price_monitor.logger") as log:
             monitor.sync_to_shopify(changes, dry_run=False)
 
         variables = monitor.shopify_client.graphql_request.call_args_list[1][0][1]
-        assert variables["input"]["price"] == "12.0"
+        assert variables["variants"][0]["price"] == "12.0"
         log.info.assert_called_with("Updated %s: %.2f EUR", "prod-a", 12.0)
         assert "10.00 → 12.00 EUR" in monitor.generate_report(changes)
 
@@ -315,20 +320,24 @@ class TestSyncToShopify:
         monitor = self._monitor_with_client()
         change = PriceChange("prod-a", "Product A", 10.0, 15.0, 50.0)
 
-        # First call: get variant ID; second call: mutation
+        # First call: get product and variant ID; second call: mutation
         monitor.shopify_client.graphql_request.side_effect = [
-            {"productByHandle": {"variants": {"edges": [{"node": {"id": "gid://shopify/ProductVariant/123"}}]}}},
-            {"productVariantUpdate": {"productVariant": {"id": "gid://...123", "price": "15.0"}, "userErrors": []}},
+            _product_lookup("gid://shopify/Product/9", "gid://shopify/ProductVariant/123"),
+            {"productVariantsBulkUpdate": {"productVariants": [{"id": "gid://...123", "price": "15.0"}], "userErrors": []}},
         ]
 
         with patch("scripts.price_monitor.time.sleep"):
             updated = monitor.sync_to_shopify([change], dry_run=False)
 
         assert updated == 1
-        # Verify the mutation was called with the new price
-        mutation_call_args = monitor.shopify_client.graphql_request.call_args_list[1]
-        payload = mutation_call_args[0][1]  # second positional arg = variables
-        assert payload["input"]["price"] == "15.0"
+        # productVariantUpdate no longer exists in the Admin API: the bulk mutation takes its place
+        mutation, variables = monitor.shopify_client.graphql_request.call_args_list[1][0]
+        assert "productVariantsBulkUpdate(productId: $productId, variants: $variants)" in mutation
+        assert "productVariantUpdate" not in mutation
+        assert variables == {
+            "productId": "gid://shopify/Product/9",
+            "variants": [{"id": "gid://shopify/ProductVariant/123", "price": "15.0"}],
+        }
 
     def test_skips_product_not_found_in_shopify(self):
         monitor = self._monitor_with_client()
@@ -346,8 +355,8 @@ class TestSyncToShopify:
         change = PriceChange("prod-a", "Product A", 10.0, 15.0, 50.0)
 
         monitor.shopify_client.graphql_request.side_effect = [
-            {"productByHandle": {"variants": {"edges": [{"node": {"id": "gid://...123"}}]}}},
-            {"productVariantUpdate": {"productVariant": None, "userErrors": [{"field": "price", "message": "Invalid"}]}},
+            _product_lookup("gid://shopify/Product/9", "gid://...123"),
+            {"productVariantsBulkUpdate": {"productVariants": None, "userErrors": [{"field": "price", "message": "Invalid"}]}},
         ]
 
         with patch("scripts.price_monitor.time.sleep"):

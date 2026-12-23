@@ -317,11 +317,13 @@ class PriceMonitor:
             logger.info("[DRY RUN] Would update %d products", len(changes))
             return 0
 
-        # GraphQL mutation to update variant price
+        # GraphQL mutation to update variant price.
+        # productVariantUpdate no longer exists in the Admin API; the bulk
+        # mutation takes the product id and a list of variants.
         mutation = """
-        mutation productVariantUpdate($input: ProductVariantInput!) {
-            productVariantUpdate(input: $input) {
-                productVariant {
+        mutation productVariantsBulkUpdate($productId: ID!, $variants: [ProductVariantsBulkInput!]!) {
+            productVariantsBulkUpdate(productId: $productId, variants: $variants) {
+                productVariants {
                     id
                     price
                 }
@@ -335,10 +337,11 @@ class PriceMonitor:
 
         updated = 0
         for change in changes:
-            # First, get the variant ID
+            # First, get the product ID and the variant ID
             query = """
             query getProductVariant($handle: String!) {
                 productByHandle(handle: $handle) {
+                    id
                     variants(first: 1) {
                         edges {
                             node {
@@ -365,11 +368,14 @@ class PriceMonitor:
             # Update the price
             result = self.shopify_client.graphql_request(
                 mutation,
-                {"input": {"id": variant_id, "price": str(change.new_price)}},
+                {
+                    "productId": data["productByHandle"]["id"],
+                    "variants": [{"id": variant_id, "price": str(change.new_price)}],
+                },
             )
 
             if result:
-                user_errors = result.get("productVariantUpdate", {}).get("userErrors", [])
+                user_errors = result.get("productVariantsBulkUpdate", {}).get("userErrors", [])
                 if user_errors:
                     logger.error("Error updating %s: %s", change.handle, user_errors)
                 else:
