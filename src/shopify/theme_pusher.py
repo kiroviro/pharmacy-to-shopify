@@ -20,6 +20,47 @@ BINARY_EXTENSIONS = {
     ".woff", ".woff2", ".ttf", ".eot",
 }
 
+LIVE_ROLE = "main"
+
+
+class ThemePushRefused(Exception):
+    """The push must not go ahead; the message says why."""
+
+
+def describe_theme(theme: dict) -> str:
+    """One-line description of a theme: id, name and role."""
+    return f'{theme["id"]} "{theme.get("name", "")}" (role: {theme.get("role", "unknown")})'
+
+
+def resolve_target_theme(client: ShopifyAPIClient, theme_id: str, allow_live: bool) -> dict:
+    """Look the target theme up on the store and return it.
+
+    Raises ThemePushRefused when the themes cannot be fetched, the id does not
+    exist, the theme is live and allow_live is False, or allow_live is True
+    and the theme is not the live one.
+    """
+    result = client.rest_request("GET", "themes.json")
+    if result is None:
+        raise ThemePushRefused("Could not fetch the themes of the store (see log for details).")
+    themes = result.get("themes", [])
+    live = next((t for t in themes if t.get("role") == LIVE_ROLE), None)
+    live_text = describe_theme(live) if live else "none found"
+    target = next((t for t in themes if str(t["id"]) == str(theme_id)), None)
+
+    if target is None:
+        raise ThemePushRefused(
+            f"Theme {theme_id} does not exist on this store. The live theme is {live_text}. "
+            "Run --list-themes to see all themes."
+        )
+    if target.get("role") == LIVE_ROLE and not allow_live:
+        raise ThemePushRefused(f"Theme {describe_theme(target)} is the LIVE theme. Pass --live to push to it.")
+    if allow_live and target.get("role") != LIVE_ROLE:
+        raise ThemePushRefused(
+            f"--live was given, but theme {describe_theme(target)} is not the live theme. "
+            f"The live theme is {live_text}."
+        )
+    return target
+
 
 class ThemePusher:
     """Push theme files to Shopify via the Admin API."""

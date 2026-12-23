@@ -2,22 +2,28 @@
 """
 Push theme files to Shopify via the Admin API.
 
+Before anything is sent the target theme is looked up on the store and its
+role is printed. A push to the live theme (role "main") needs --live; without
+it the script stops. An unknown theme id stops the script too.
+
+Text files are uploaded with the line endings they have on disk.
+
 Usage:
-    # Push one or more specific files
-    python scripts/push_theme.py assets/component-card.css
-    python scripts/push_theme.py sections/multicolumn.liquid templates/index.json
+    # Push one or more specific files to the live theme
+    python scripts/push_theme.py assets/component-card.css --live
+    python scripts/push_theme.py sections/multicolumn.liquid templates/index.json --live
 
     # Push all files in the theme repo
-    python scripts/push_theme.py --all
+    python scripts/push_theme.py --all --live
 
-    # Preview what would be pushed without sending
+    # Preview what would be pushed without sending (does not contact the store)
     python scripts/push_theme.py --dry-run assets/component-card.css
     python scripts/push_theme.py --dry-run --all
 
     # List available themes on the store
     python scripts/push_theme.py --list-themes
 
-    # Push to a specific (non-live) staging theme instead of the default live theme
+    # Push to a specific (non-live) staging theme: no --live
     python scripts/push_theme.py --theme 200012345678 sections/featured-collection.liquid
     python scripts/push_theme.py --theme 200012345678 --all
 """
@@ -31,9 +37,14 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from src.common.credentials import load_shopify_credentials
 from src.shopify.api_client import ShopifyAPIClient
-from src.shopify.theme_pusher import ThemePusher
+from src.shopify.theme_pusher import (
+    ThemePusher,
+    ThemePushRefused,
+    describe_theme,
+    resolve_target_theme,
+)
 
-LIVE_THEME_ID = os.getenv("SHOPIFY_THEME_ID", "195131081041")
+DEFAULT_THEME_ID = os.getenv("SHOPIFY_THEME_ID", "195131081041")
 THEME_DIR = Path(__file__).parent.parent.parent / "viapharma.us-theme"
 
 
@@ -52,19 +63,6 @@ def list_themes(client: ShopifyAPIClient, theme_id: str) -> None:
         print(f"{t['id']:<20} {role:<12} {t['name']}{marker}")
 
 
-def resolve_theme_id(client: ShopifyAPIClient, theme_arg: str) -> str:
-    """Validate a theme ID exists on the store and return it as a string."""
-    result = client.rest_request("GET", "themes.json")
-    if result is None:
-        print("[error] Failed to fetch themes while validating --theme")
-        sys.exit(1)
-    themes = {str(t["id"]): t for t in result.get("themes", [])}
-    if theme_arg not in themes:
-        print(f"[error] Theme ID {theme_arg} not found on this store. Run --list-themes to see available themes.")
-        sys.exit(1)
-    return theme_arg
-
-
 def main() -> None:
     parser = argparse.ArgumentParser(
         description="Push Shopify theme files via Admin API.",
@@ -78,7 +76,12 @@ def main() -> None:
     parser.add_argument(
         "--theme",
         metavar="THEME_ID",
-        help=f"Target theme ID (default: live theme {LIVE_THEME_ID}). Use for staging themes during upgrades.",
+        help=f"Target theme ID (default: SHOPIFY_THEME_ID, else {DEFAULT_THEME_ID}). Use for staging themes during upgrades.",
+    )
+    parser.add_argument(
+        "--live",
+        action="store_true",
+        help="Required to push to the live theme (role 'main'). Without it a push to the live theme stops.",
     )
     args = parser.parse_args()
 
@@ -88,23 +91,29 @@ def main() -> None:
         client = ShopifyAPIClient(shop, token)
 
     if args.list_themes:
-        list_themes(client, LIVE_THEME_ID)
+        list_themes(client, DEFAULT_THEME_ID)
         return
 
     if not args.files and not args.all:
         parser.print_help()
         sys.exit(1)
 
-    if args.theme:
-        theme_id = resolve_theme_id(client, args.theme) if client else args.theme
-        target_label = f"theme {theme_id} (custom)"
-    else:
-        theme_id = LIVE_THEME_ID
-        target_label = f"theme {theme_id} (live)"
-
+    theme_id = args.theme or DEFAULT_THEME_ID
     pusher = ThemePusher(client=client, theme_id=theme_id, theme_dir=THEME_DIR)
 
     files = pusher.collect_theme_files() if args.all else [THEME_DIR / f for f in args.files]
+
+    if client:
+        # Look the theme up before anything is sent: the id may be stale or live.
+        try:
+            theme = resolve_target_theme(client, theme_id, allow_live=args.live)
+        except ThemePushRefused as refusal:
+            print(f"[error] {refusal}")
+            print("        Nothing was pushed.")
+            sys.exit(1)
+        target_label = f"theme {describe_theme(theme)}"
+    else:
+        target_label = f"theme {theme_id} (role not checked: dry run does not contact the store)"
 
     shop_display = f"{client.shop}.myshopify.com" if client else "(dry-run)"
     mode = "DRY RUN — " if args.dry_run else ""

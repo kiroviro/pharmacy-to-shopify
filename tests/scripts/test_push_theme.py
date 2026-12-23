@@ -1,9 +1,13 @@
-"""Tests for ThemePusher (src/shopify/theme_pusher.py)."""
+"""Tests for ThemePusher (src/shopify/theme_pusher.py) and scripts/push_theme.py."""
 
 import base64
+import sys
 from unittest.mock import MagicMock
 
-from src.shopify.theme_pusher import ThemePusher
+import pytest
+
+from scripts import push_theme
+from src.shopify.theme_pusher import ThemePusher, ThemePushRefused, resolve_target_theme
 
 
 def _pusher(tmp_path, client=None) -> ThemePusher:
@@ -191,3 +195,83 @@ def test_text_file_keeps_windows_line_endings(tmp_path):
     asset = _pusher(tmp_path).build_asset_payload(liquid_file)
 
     assert asset["value"].encode("utf-8") == original
+
+
+# ── target theme ─────────────────────────────────────────────────────────────
+
+THEMES = [
+    {"id": 111, "name": "Storefront", "role": "main"},
+    {"id": 222, "name": "Staging copy", "role": "unpublished"},
+]
+
+
+def _store(themes=THEMES) -> MagicMock:
+    """Fake API client: GET returns the theme list, PUT accepts the asset."""
+    client = MagicMock(shop="test-store")
+    client.rest_request.side_effect = lambda method, endpoint, data=None: (
+        {"themes": themes} if method == "GET" else {"asset": {"updated_at": "now"}}
+    )
+    return client
+
+
+class TestResolveTargetTheme:
+    @pytest.mark.parametrize("theme_id, allow_live, role", [("111", True, "main"), ("222", False, "unpublished")])
+    def test_returns_the_theme_with_its_role(self, theme_id, allow_live, role):
+        theme = resolve_target_theme(_store(), theme_id, allow_live=allow_live)
+
+        assert str(theme["id"]) == theme_id
+        assert theme["role"] == role
+
+    @pytest.mark.parametrize(
+        "themes, theme_id, allow_live, message",
+        [
+            (THEMES, "111", False, r'111 "Storefront".*LIVE theme.*--live'),
+            (THEMES, "333", False, r"333 does not exist.*111"),
+            (THEMES, "333", True, r"333 does not exist"),
+            (THEMES, "222", True, r'222 "Staging copy".*not the live theme.*111 "Storefront"'),
+            (None, "111", True, r"Could not fetch"),
+        ],
+    )
+    def test_refuses(self, themes, theme_id, allow_live, message):
+        client = _store(themes)
+        if themes is None:
+            client.rest_request.side_effect = None
+            client.rest_request.return_value = None
+
+        with pytest.raises(ThemePushRefused, match=message):
+            resolve_target_theme(client, theme_id, allow_live=allow_live)
+
+
+# ── scripts/push_theme.py command line ───────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    "arguments, exit_code, pushed_keys",
+    [
+        (["assets/a.css", "--live"], 0, ["assets/a.css"]),
+        (["assets/a.css"], 1, []),  # default theme is live: --live is required
+        (["--theme", "222", "assets/a.css"], 0, ["assets/a.css"]),
+        (["--theme", "333", "assets/a.css"], 1, []),  # unknown theme id
+    ],
+)
+def test_command_line(monkeypatch, tmp_path, arguments, exit_code, pushed_keys):
+    (tmp_path / "assets").mkdir()
+    (tmp_path / "assets" / "a.css").write_text("a {}", encoding="utf-8")
+    client = _store()
+    monkeypatch.setattr(push_theme, "load_shopify_credentials", lambda: ("test-store", "x"))
+    monkeypatch.setattr(push_theme, "ShopifyAPIClient", lambda shop, access_token: client)
+    monkeypatch.setattr(push_theme, "THEME_DIR", tmp_path)
+    monkeypatch.setattr(push_theme, "DEFAULT_THEME_ID", "111")
+    monkeypatch.setattr(sys, "argv", ["push_theme.py", *arguments])
+    target_theme = arguments[1] if arguments[0] == "--theme" else "111"
+
+    try:
+        push_theme.main()
+        actual_exit_code = 0
+    except SystemExit as stop:
+        actual_exit_code = stop.code
+
+    puts = [call for call in client.rest_request.call_args_list if call.args[0] == "PUT"]
+    assert actual_exit_code == exit_code
+    assert [call.kwargs["data"]["asset"]["key"] for call in puts] == pushed_keys
+    assert all(call.args[1] == f"themes/{target_theme}/assets.json" for call in puts)
