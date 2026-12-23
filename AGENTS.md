@@ -9,7 +9,7 @@ python scripts/extract_single.py <url>  # Debug single product extraction
 python scripts/validate_crawl.py --spot-check 20  # Post-crawl validation with spot-checks
 python scripts/price_sync.py --sample 100 --delay 1.0  # Detect price changes (sample)
 python scripts/price_sync.py --output output/price_updates.csv  # Export Shopify update CSV
-python scripts/push_theme.py --all  # Push all theme files to Shopify
+python scripts/push_theme.py --all --live  # Push all theme files to the live theme (settings_data.json is left out)
 python scripts/backup_theme.py     # Download active theme snapshot
 ```
 
@@ -244,8 +244,8 @@ Theme lives in `../../viapharma.us-theme` (sibling directory).
 **Base theme:** **Meka v5.0.3** by Muup ([docs](https://docs.muup.co/collection/855-meka-documentation)). Custom-uploaded (not from Shopify Theme Store — `theme_store_id` is `null`). See `viapharma.us-theme/CUSTOMIZATIONS.md` for the file-by-file list of changes against vanilla Meka and the full migration playbook. See `viapharma.us-theme/AGENTS.md` for the upgrade workflow.
 
 ```bash
-python scripts/push_theme.py <relative-path-to-file>   # Push single file (live theme)
-python scripts/push_theme.py --all                      # Push all files (live theme)
+python scripts/push_theme.py <relative-path-to-file> --live   # Push single file; the live theme needs --live
+python scripts/push_theme.py --all --live               # Push all files; settings_data.json needs --with-settings-data
 python scripts/push_theme.py --theme <id> <file>        # Push to a staging theme (safe during migrations)
 python scripts/push_theme.py --list-themes              # List all themes on the store
 python scripts/backup_theme.py                          # Download active theme
