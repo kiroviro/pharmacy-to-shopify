@@ -36,7 +36,7 @@ import requests
 # Add project root to path for proper package imports
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
-from src.common.constants import BROWSER_HEADERS, EUR_TO_BGN, USER_AGENTS
+from src.common.constants import BROWSER_HEADERS, USER_AGENTS
 from src.common.price_change import PriceChange
 from src.common.price_fetcher import fetch_source_price
 
@@ -55,13 +55,13 @@ def _get_session() -> requests.Session:
     return _thread_local.session
 
 
-def fetch_shopify_price(session: requests.Session, handle: str) -> tuple[float | None, float | None, str | None]:
-    """Fetch current price from viapharma.us product JSON."""
+def fetch_shopify_price(session: requests.Session, handle: str) -> tuple[float | None, str | None]:
+    """Fetch current price from viapharma.us product JSON, in EUR (the store's base currency)."""
     url = f"https://viapharma.us/products/{handle}.json"
     try:
         resp = session.get(url, timeout=15)
         if resp.status_code == 404:
-            return None, None, "Not found on Shopify"
+            return None, "Not found on Shopify"
         resp.raise_for_status()
 
         data = resp.json()
@@ -70,14 +70,12 @@ def fetch_shopify_price(session: requests.Session, handle: str) -> tuple[float |
 
         if variants:
             price_str = variants[0].get("price", "0")
-            price_bgn = float(price_str)
-            price_eur = round(price_bgn / EUR_TO_BGN, 2)
-            return price_bgn, price_eur, None
+            return float(price_str), None
 
-        return None, None, "No variants"
+        return None, "No variants"
 
     except Exception as e:
-        return None, None, str(e)[:40]
+        return None, str(e)[:40]
 
 
 def load_handles_from_csv(csv_path: str) -> list[tuple[str, str]]:
@@ -96,8 +94,8 @@ def load_handles_from_csv(csv_path: str) -> list[tuple[str, str]]:
 
 def _fetch_shopify_with_delay(
     handle: str, delay: float
-) -> tuple[str, float | None, float | None, str | None]:
-    """Fetch a single Shopify price, with rate-limit delay. Returns (handle, bgn, eur, error)."""
+) -> tuple[str, float | None, str | None]:
+    """Fetch a single Shopify price, with rate-limit delay. Returns (handle, eur, error)."""
     result = fetch_shopify_price(_get_session(), handle)
     time.sleep(delay)
     return (handle, *result)
@@ -105,8 +103,8 @@ def _fetch_shopify_with_delay(
 
 def _fetch_source_with_delay(
     handle: str, delay: float
-) -> tuple[str, float | None, float | None, str | None]:
-    """Fetch a single source price, with rate-limit delay. Returns (handle, bgn, eur, error)."""
+) -> tuple[str, float | None, str | None]:
+    """Fetch a single source price, with rate-limit delay. Returns (handle, eur, error)."""
     result = fetch_source_price(_get_session(), handle)
     time.sleep(delay)
     return (handle, *result)
@@ -139,28 +137,28 @@ def compare_prices(
     # Phase 1: Fetch all Shopify prices concurrently (each thread uses its own session)
     if verbose:
         print(f"\nFetching {total} Shopify prices (max_workers={max_workers})...")
-    shopify_data: dict[str, tuple[float | None, float | None, str | None]] = {}
+    shopify_data: dict[str, tuple[float | None, str | None]] = {}
     with ThreadPoolExecutor(max_workers=max_workers) as pool:
         futures = {
             pool.submit(_fetch_shopify_with_delay, h, delay): h
             for h in handles
         }
         for future in as_completed(futures):
-            h, bgn, eur, err = future.result()
-            shopify_data[h] = (bgn, eur, err)
+            h, eur, err = future.result()
+            shopify_data[h] = (eur, err)
 
     # Phase 2: Fetch all source prices concurrently (each thread uses its own session)
     if verbose:
         print(f"Fetching {total} source prices (max_workers={max_workers})...")
-    source_data: dict[str, tuple[float | None, float | None, str | None]] = {}
+    source_data: dict[str, tuple[float | None, str | None]] = {}
     with ThreadPoolExecutor(max_workers=max_workers) as pool:
         futures = {
             pool.submit(_fetch_source_with_delay, h, delay): h
             for h in handles
         }
         for future in as_completed(futures):
-            h, bgn, eur, err = future.result()
-            source_data[h] = (bgn, eur, err)
+            h, eur, err = future.result()
+            source_data[h] = (eur, err)
 
     # Phase 3: Compare pre-fetched data (no HTTP)
     changes = []
@@ -170,8 +168,8 @@ def compare_prices(
         print("-" * 100)
 
     for i, (handle, title) in enumerate(products, 1):
-        shopify_bgn, shopify_eur, shopify_err = shopify_data.get(handle, (None, None, "Missing"))
-        source_bgn, source_eur, source_err = source_data.get(handle, (None, None, "Missing"))
+        shopify_eur, shopify_err = shopify_data.get(handle, (None, "Missing"))
+        source_eur, source_err = source_data.get(handle, (None, "Missing"))
 
         if shopify_err:
             if verbose:
@@ -180,13 +178,13 @@ def compare_prices(
 
         if source_err:
             if verbose:
-                print(f"{i:4} | {'SKIP':<10} | {handle[:50]:<50} | {shopify_bgn:>10.2f} | {'N/A':>10} | {source_err}")
+                print(f"{i:4} | {'SKIP':<10} | {handle[:50]:<50} | {shopify_eur:>10.2f} | {'N/A':>10} | {source_err}")
             continue
 
         # Compare
-        diff = source_bgn - shopify_bgn
-        diff_pct = (diff / shopify_bgn) * 100 if shopify_bgn else 0
-        tolerance = max(0.50, shopify_bgn * 0.02)  # 2% or 0.50 BGN
+        diff = source_eur - shopify_eur
+        diff_pct = (diff / shopify_eur) * 100 if shopify_eur else 0
+        tolerance = max(0.50, shopify_eur * 0.02)  # 2% or 0.50 BGN
 
         if abs(diff) <= tolerance:
             status = "MATCH"
@@ -197,17 +195,15 @@ def compare_prices(
 
         if verbose:
             diff_str = f"+{diff:.2f}" if diff > 0 else f"{diff:.2f}"
-            print(f"{i:4} | {status:<10} | {handle[:50]:<50} | {shopify_bgn:>10.2f} | {source_bgn:>10.2f} | {diff_str:>8}")
+            print(f"{i:4} | {status:<10} | {handle[:50]:<50} | {shopify_eur:>10.2f} | {source_eur:>10.2f} | {diff_str:>8}")
 
         # Record change if significant
         if abs(diff) > tolerance:
             changes.append(PriceChange(
                 handle=handle,
                 title=title,
-                old_bgn=shopify_bgn,
-                new_bgn=source_bgn,
-                old_eur=shopify_eur,
-                new_eur=source_eur,
+                old_price=shopify_eur,
+                new_price=source_eur,
                 change_pct=diff_pct,
                 source_url=f"https://benu.bg/{handle}",
                 shopify_url=f"https://viapharma.us/products/{handle}",
@@ -249,7 +245,7 @@ def generate_shopify_csv(
             writer.writerow({
                 "Handle": change.handle,
                 "Title": change.title,
-                "Variant Price": f"{change.new_bgn:.2f}",
+                "Variant Price": f"{change.new_price:.2f}",
                 "Variant Compare At Price": "",  # Clear compare-at price
             })
 
@@ -280,14 +276,14 @@ def print_summary(changes: list[PriceChange]) -> None:
         print("\n--- TOP INCREASES ---")
         for c in sorted(increases, key=lambda x: -x.change_pct)[:5]:
             print(f"  {c.handle[:40]}...")
-            print(f"    {c.old_bgn:.2f} → {c.new_bgn:.2f} BGN (+{c.change_pct:.1f}%)")
+            print(f"    {c.old_price:.2f} → {c.new_price:.2f} EUR (+{c.change_pct:.1f}%)")
             print(f"    {c.source_url}")
 
     if decreases:
         print("\n--- TOP DECREASES ---")
         for c in sorted(decreases, key=lambda x: x.change_pct)[:5]:
             print(f"  {c.handle[:40]}...")
-            print(f"    {c.old_bgn:.2f} → {c.new_bgn:.2f} BGN ({c.change_pct:.1f}%)")
+            print(f"    {c.old_price:.2f} → {c.new_price:.2f} EUR ({c.change_pct:.1f}%)")
             print(f"    {c.source_url}")
 
     print("\n" + "=" * 80)

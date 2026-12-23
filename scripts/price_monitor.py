@@ -90,8 +90,8 @@ class PriceMonitor:
         self.changes: list[PriceChange] = []
         self._checked_count: int = 0
 
-    def fetch_source_price(self, handle: str) -> tuple[float | None, float | None, str | None]:
-        """Fetch live price from source site via shared helper."""
+    def fetch_source_price(self, handle: str) -> tuple[float | None, str | None]:
+        """Fetch live price (EUR) from source site via shared helper."""
         return _fetch_source_price(self.session, handle)
 
     def fetch_shopify_prices(self, handles: list[str]) -> dict[str, tuple[float | None, str | None]]:
@@ -221,28 +221,28 @@ class PriceMonitor:
                 progress_callback(i, total)
 
             # Fetch benu.bg price
-            benu_bgn, benu_eur, benu_error = self.fetch_source_price(handle)
+            benu_eur, benu_error = self.fetch_source_price(handle)
 
             if benu_error:
                 logger.debug("Skipping %s: %s", handle, benu_error)
                 continue
 
-            # Compare with Shopify
+            # Compare with Shopify (both prices are in EUR)
             if handle in shopify_prices:
                 shopify_price, shopify_error = shopify_prices[handle]
-                if shopify_price and benu_bgn:
-                    diff = abs(shopify_price - benu_bgn)
-                    tolerance = max(0.50, benu_bgn * 0.02)  # 2% or 0.50 BGN
+                if shopify_price and benu_eur:
+                    diff = abs(shopify_price - benu_eur)
+                    tolerance = max(0.50, benu_eur * 0.02)  # 2% or 0.50 BGN
 
                     if diff > tolerance:
-                        change_pct = ((benu_bgn - shopify_price) / shopify_price) * 100
+                        change_pct = ((benu_eur - shopify_price) / shopify_price) * 100
                         changes.append(PriceChange(
                             handle=handle,
                             title=handle[:40],  # Will be enriched later
-                            old_bgn=shopify_price,
-                            new_bgn=benu_bgn,
+                            old_price=shopify_price,
+                            new_price=benu_eur,
                             change_pct=change_pct,
-                            source="benu" if benu_bgn > shopify_price else "drift",
+                            source="benu" if benu_eur > shopify_price else "drift",
                         ))
 
             time.sleep(delay)
@@ -280,7 +280,7 @@ class PriceMonitor:
             for c in sorted(increases, key=lambda x: -x.change_pct):
                 lines.append(
                     f"  {c.handle[:50]}..."
-                    f"\n    {c.old_bgn:.2f} → {c.new_bgn:.2f} BGN (+{c.change_pct:.1f}%)"
+                    f"\n    {c.old_price:.2f} → {c.new_price:.2f} EUR (+{c.change_pct:.1f}%)"
                 )
             lines.append("")
 
@@ -291,7 +291,7 @@ class PriceMonitor:
             for c in sorted(decreases, key=lambda x: x.change_pct):
                 lines.append(
                     f"  {c.handle[:50]}..."
-                    f"\n    {c.old_bgn:.2f} → {c.new_bgn:.2f} BGN ({c.change_pct:.1f}%)"
+                    f"\n    {c.old_price:.2f} → {c.new_price:.2f} EUR ({c.change_pct:.1f}%)"
                 )
             lines.append("")
 
@@ -365,7 +365,7 @@ class PriceMonitor:
             # Update the price
             result = self.shopify_client.graphql_request(
                 mutation,
-                {"input": {"id": variant_id, "price": str(change.new_bgn)}},
+                {"input": {"id": variant_id, "price": str(change.new_price)}},
             )
 
             if result:
@@ -374,7 +374,7 @@ class PriceMonitor:
                     logger.error("Error updating %s: %s", change.handle, user_errors)
                 else:
                     updated += 1
-                    logger.info("Updated %s: %.2f BGN", change.handle, change.new_bgn)
+                    logger.info("Updated %s: %.2f EUR", change.handle, change.new_price)
 
             time.sleep(0.5)  # Rate limit
 

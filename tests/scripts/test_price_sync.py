@@ -1,15 +1,21 @@
 """Tests for scripts/price_sync.py"""
 
+import contextlib
 import csv
+import io
 from unittest.mock import MagicMock, patch
+
+import pytest
 
 from scripts.price_sync import (
     compare_prices,
     fetch_shopify_price,
     generate_shopify_csv,
     load_handles_from_csv,
+    print_summary,
 )
 from src.common.price_change import PriceChange
+from tests.scripts.fake_session import fake_session
 
 # ── fetch_shopify_price ──────────────────────────────────────────────────────
 
@@ -26,10 +32,9 @@ class TestFetchShopifyPrice:
         }
         session.get.return_value = mock_resp
 
-        bgn, eur, err = fetch_shopify_price(session, "test-product")
+        eur, err = fetch_shopify_price(session, "test-product")
 
-        assert bgn == 19.99
-        assert eur is not None
+        assert eur == 19.99
         assert err is None
 
     def test_handles_404(self):
@@ -38,9 +43,8 @@ class TestFetchShopifyPrice:
         mock_resp.status_code = 404
         session.get.return_value = mock_resp
 
-        bgn, eur, err = fetch_shopify_price(session, "nonexistent")
+        eur, err = fetch_shopify_price(session, "nonexistent")
 
-        assert bgn is None
         assert eur is None
         assert "Not found" in err
 
@@ -51,18 +55,18 @@ class TestFetchShopifyPrice:
         mock_resp.json.return_value = {"product": {"variants": []}}
         session.get.return_value = mock_resp
 
-        bgn, eur, err = fetch_shopify_price(session, "no-variants")
+        eur, err = fetch_shopify_price(session, "no-variants")
 
-        assert bgn is None
+        assert eur is None
         assert err == "No variants"
 
     def test_handles_exception(self):
         session = MagicMock()
         session.get.side_effect = ConnectionError("Network error")
 
-        bgn, eur, err = fetch_shopify_price(session, "error-product")
+        eur, err = fetch_shopify_price(session, "error-product")
 
-        assert bgn is None
+        assert eur is None
         assert err is not None
 
 
@@ -122,26 +126,26 @@ class TestComparePrices:
 
         with patch(
             "scripts.price_sync.fetch_shopify_price",
-            return_value=(10.00, 5.11, None),
+            return_value=(10.00, None),
         ), patch(
             "scripts.price_sync.fetch_source_price",
-            return_value=(15.00, 7.67, None),
+            return_value=(15.00, None),
         ), patch("scripts.price_sync.time.sleep"):
             changes = compare_prices(products, delay=0)
 
         assert len(changes) == 1
         assert changes[0].change_pct > 0
-        assert changes[0].new_bgn == 15.00
+        assert changes[0].new_price == 15.00
 
     def test_detects_price_decrease(self):
         products = [("prod-a", "Product A")]
 
         with patch(
             "scripts.price_sync.fetch_shopify_price",
-            return_value=(20.00, 10.22, None),
+            return_value=(20.00, None),
         ), patch(
             "scripts.price_sync.fetch_source_price",
-            return_value=(10.00, 5.11, None),
+            return_value=(10.00, None),
         ), patch("scripts.price_sync.time.sleep"):
             changes = compare_prices(products, delay=0)
 
@@ -153,10 +157,10 @@ class TestComparePrices:
 
         with patch(
             "scripts.price_sync.fetch_shopify_price",
-            return_value=(10.00, 5.11, None),
+            return_value=(10.00, None),
         ), patch(
             "scripts.price_sync.fetch_source_price",
-            return_value=(10.10, 5.16, None),
+            return_value=(10.10, None),
         ), patch("scripts.price_sync.time.sleep"):
             changes = compare_prices(products, delay=0)
 
@@ -167,10 +171,10 @@ class TestComparePrices:
 
         with patch(
             "scripts.price_sync.fetch_shopify_price",
-            return_value=(None, None, "Not found on Shopify"),
+            return_value=(None, "Not found on Shopify"),
         ), patch(
             "scripts.price_sync.fetch_source_price",
-            return_value=(10.00, 5.11, None),
+            return_value=(10.00, None),
         ), patch("scripts.price_sync.time.sleep"):
             changes = compare_prices(products, delay=0)
 
@@ -181,10 +185,10 @@ class TestComparePrices:
 
         with patch(
             "scripts.price_sync.fetch_shopify_price",
-            return_value=(10.00, 5.11, None),
+            return_value=(10.00, None),
         ), patch(
             "scripts.price_sync.fetch_source_price",
-            return_value=(None, None, "Product not found (404)"),
+            return_value=(None, "Product not found (404)"),
         ), patch("scripts.price_sync.time.sleep"):
             changes = compare_prices(products, delay=0)
 
@@ -197,12 +201,12 @@ class TestComparePrices:
         ]
 
         shopify_prices = {
-            "prod-a": (10.00, 5.11, None),
-            "prod-b": (20.00, 10.22, None),
+            "prod-a": (10.00, None),
+            "prod-b": (20.00, None),
         }
         benu_prices = {
-            "prod-a": (15.00, 7.67, None),  # increase
-            "prod-b": (20.10, 10.27, None),  # within tolerance
+            "prod-a": (15.00, None),  # increase
+            "prod-b": (20.10, None),  # within tolerance
         }
 
         with patch(
@@ -218,6 +222,32 @@ class TestComparePrices:
         assert changes[0].handle == "prod-a"
 
 
+# ── Same currency on both sides (store base currency is EUR since 2026-03-09) ─
+
+
+class TestSameCurrency:
+    @pytest.mark.parametrize(
+        ("source_price", "expected"),
+        [
+            (10.00, []),  # equal prices are no change
+        ],
+    )
+    def test_compares_store_and_source_without_conversion(self, source_price, expected):
+        with patch(
+            "scripts.price_sync._get_session", return_value=fake_session(source_price)
+        ), patch("scripts.price_sync.time.sleep"):
+            changes = compare_prices([("prod-a", "Product A")], delay=0, verbose=False)
+
+        assert [(c.old_price, c.new_price) for c in changes] == expected
+
+    def test_summary_labels_the_currency(self):
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            print_summary([PriceChange("prod-a", "Product A", 10.0, 12.0, 20.0)])
+
+        assert "10.00 → 12.00 EUR" in output.getvalue()
+
+
 # ── generate_shopify_csv ─────────────────────────────────────────────────────
 
 
@@ -228,10 +258,8 @@ class TestGenerateShopifyCSV:
             PriceChange(
                 handle="prod-a",
                 title="Product A",
-                old_bgn=10.00,
-                new_bgn=15.00,
-                old_eur=5.11,
-                new_eur=7.67,
+                old_price=10.00,
+                new_price=15.00,
                 change_pct=50.0,
                 source_url="https://benu.bg/prod-a",
                 shopify_url="https://viapharma.us/products/prod-a",

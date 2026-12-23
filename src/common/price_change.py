@@ -9,15 +9,16 @@ from dataclasses import dataclass
 
 @dataclass
 class PriceChange:
-    """A detected price difference between source site and Shopify store."""
+    """A detected price difference between source site and Shopify store.
+
+    Prices are in EUR: the currency of the source site and of the store.
+    """
 
     handle: str
     title: str
-    old_bgn: float
-    new_bgn: float
+    old_price: float
+    new_price: float
     change_pct: float
     source: str = "source"  # "source" (source raised) or "drift" (store drifted low)
-    old_eur: float | None = None
-    new_eur: float | None = None
     source_url: str = ""
     shopify_url: str = ""

@@ -6,6 +6,7 @@ import pytest
 
 from scripts.price_monitor import PriceMonitor, _chunked
 from src.common.price_change import PriceChange
+from tests.scripts.fake_session import fake_session
 
 # ── _chunked helper ──────────────────────────────────────────────────────────
 
@@ -159,7 +160,7 @@ class TestCompareMonitorPrices:
         with patch.object(
             monitor, "fetch_shopify_prices", return_value={"prod-a": (10.00, None)}
         ), patch.object(
-            monitor, "fetch_source_price", return_value=(15.00, 7.67, None)
+            monitor, "fetch_source_price", return_value=(15.00, None)
         ), patch("scripts.price_monitor.time.sleep"):
             changes = monitor.compare_prices(["prod-a"], delay=0)
 
@@ -171,7 +172,7 @@ class TestCompareMonitorPrices:
         with patch.object(
             monitor, "fetch_shopify_prices", return_value={"prod-a": (20.00, None)}
         ), patch.object(
-            monitor, "fetch_source_price", return_value=(10.00, 5.11, None)
+            monitor, "fetch_source_price", return_value=(10.00, None)
         ), patch("scripts.price_monitor.time.sleep"):
             changes = monitor.compare_prices(["prod-a"], delay=0)
 
@@ -183,7 +184,7 @@ class TestCompareMonitorPrices:
         with patch.object(
             monitor, "fetch_shopify_prices", return_value={"prod-a": (10.00, None)}
         ), patch.object(
-            monitor, "fetch_source_price", return_value=(10.10, 5.16, None)
+            monitor, "fetch_source_price", return_value=(10.10, None)
         ), patch("scripts.price_monitor.time.sleep"):
             changes = monitor.compare_prices(["prod-a"], delay=0)
 
@@ -193,11 +194,51 @@ class TestCompareMonitorPrices:
         with patch.object(
             monitor, "fetch_shopify_prices", return_value={"prod-a": (10.00, None)}
         ), patch.object(
-            monitor, "fetch_source_price", return_value=(None, None, "404")
+            monitor, "fetch_source_price", return_value=(None, "404")
         ), patch("scripts.price_monitor.time.sleep"):
             changes = monitor.compare_prices(["prod-a"], delay=0)
 
         assert len(changes) == 0
+
+
+# ── Same currency on both sides (store base currency is EUR since 2026-03-09) ─
+
+
+class TestSameCurrency:
+    def _compare(self, source_price: float) -> tuple[PriceMonitor, list[PriceChange]]:
+        monitor = PriceMonitor()
+        monitor.shopify_client = MagicMock()
+        monitor.session = fake_session(source_price)
+        with patch.object(
+            monitor, "fetch_shopify_prices", return_value={"prod-a": (10.00, None)}
+        ), patch("scripts.price_monitor.time.sleep"):
+            return monitor, monitor.compare_prices(["prod-a"], delay=0)
+
+    @pytest.mark.parametrize(
+        ("source_price", "expected"),
+        [
+            (10.00, []),  # equal prices are no change
+        ],
+    )
+    def test_compares_store_and_source_without_conversion(self, source_price, expected):
+        _, changes = self._compare(source_price)
+
+        assert [(c.old_price, c.new_price) for c in changes] == expected
+
+    def test_sync_writes_the_source_price(self):
+        monitor, changes = self._compare(12.00)
+        monitor.shopify_client.graphql_request.side_effect = [
+            {"productByHandle": {"variants": {"edges": [{"node": {"id": "gid://shopify/ProductVariant/1"}}]}}},
+            {"productVariantUpdate": {"productVariant": {"id": "gid://shopify/ProductVariant/1"}, "userErrors": []}},
+        ]
+
+        with patch("scripts.price_monitor.time.sleep"), patch("scripts.price_monitor.logger") as log:
+            monitor.sync_to_shopify(changes, dry_run=False)
+
+        variables = monitor.shopify_client.graphql_request.call_args_list[1][0][1]
+        assert variables["input"]["price"] == "12.0"
+        log.info.assert_called_with("Updated %s: %.2f EUR", "prod-a", 12.0)
+        assert "10.00 → 12.00 EUR" in monitor.generate_report(changes)
 
 
 # ── generate_report ──────────────────────────────────────────────────────────

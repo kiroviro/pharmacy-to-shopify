@@ -14,8 +14,6 @@ import logging
 import requests
 from bs4 import BeautifulSoup
 
-from .constants import EUR_TO_BGN
-
 logger = logging.getLogger(__name__)
 
 
@@ -23,9 +21,9 @@ def fetch_source_price(
     session: requests.Session,
     handle: str,
     timeout: int = 15,
-) -> tuple[float | None, float | None, str | None]:
+) -> tuple[float | None, str | None]:
     """
-    Fetch live price from source site.
+    Fetch live price from source site, in EUR (the site's currency; no conversion).
 
     Extraction strategy (matches PharmacyParser):
     1. Vue.js ``<add-to-cart :product="...">`` component (most reliable)
@@ -37,9 +35,9 @@ def fetch_source_price(
         timeout: Request timeout in seconds
 
     Returns:
-        Tuple of (price_bgn, price_eur, error).
-        On success: (float, float, None).
-        On failure: (None, None, error_string).
+        Tuple of (price_eur, error).
+        On success: (float, None).
+        On failure: (None, error_string).
     """
     url = f"https://benu.bg/{handle}"
     try:
@@ -58,8 +56,7 @@ def fetch_source_price(
                     variant = variants[0]
                     price_eur = float(variant.get("price", 0))
                     if price_eur > 0:
-                        price_bgn = round(price_eur * EUR_TO_BGN, 2)
-                        return price_bgn, round(price_eur, 2), None
+                        return round(price_eur, 2), None
             except (json.JSONDecodeError, ValueError, TypeError):
                 pass
 
@@ -74,17 +71,16 @@ def fetch_source_price(
                     price = offers.get("price")
                     if price:
                         price_eur = float(str(price).replace(",", "."))
-                        price_bgn = round(price_eur * EUR_TO_BGN, 2)
-                        return price_bgn, round(price_eur, 2), None
+                        return round(price_eur, 2), None
             except (json.JSONDecodeError, ValueError):
                 continue
 
-        return None, None, "No price found"
+        return None, "No price found"
 
     except requests.exceptions.HTTPError as e:
         if e.response is not None and e.response.status_code == 404:
-            return None, None, "Product not found (404)"
+            return None, "Product not found (404)"
         status = e.response.status_code if e.response is not None else "unknown"
-        return None, None, f"HTTP {status}"
+        return None, f"HTTP {status}"
     except (requests.RequestException, ValueError, AttributeError) as e:
-        return None, None, str(e)[:50]
+        return None, str(e)[:50]
