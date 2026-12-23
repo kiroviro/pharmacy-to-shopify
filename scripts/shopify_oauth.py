@@ -28,6 +28,7 @@ import requests
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from src.common.log_config import setup_logging
+from src.shopify.api_client import ShopifyAPIClient
 
 logger = logging.getLogger(__name__)
 
@@ -141,7 +142,7 @@ def load_token() -> dict:
 
 def test_token(shop: str, access_token: str) -> bool:
     """Test if token works by fetching shop info."""
-    url = f"https://{shop}.myshopify.com/admin/api/2025-01/shop.json"
+    url = f"https://{shop}.myshopify.com/admin/api/{ShopifyAPIClient.API_VERSION}/shop.json"
     headers = {
         "X-Shopify-Access-Token": access_token,
         "Content-Type": "application/json",

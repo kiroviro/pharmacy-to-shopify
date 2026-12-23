@@ -1,6 +1,8 @@
 """Tests for src/shopify/api_client.py"""
 
+import re
 from datetime import datetime, timezone
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -35,6 +37,17 @@ class TestInit:
 
     def test_session_headers(self, client):
         assert client.session.headers["X-Shopify-Access-Token"] == "shpat_test"
+
+    def test_admin_api_version_is_set_in_one_place(self):
+        assert ShopifyAPIClient.API_VERSION == "2026-10"
+        repo_root = Path(__file__).resolve().parents[2]
+        hard_coded = [
+            str(path.relative_to(repo_root))
+            for folder in ("src", "scripts")
+            for path in sorted((repo_root / folder).rglob("*.py"))
+            if re.search(r"/admin/api/20\d\d-\d\d", path.read_text(encoding="utf-8"))
+        ]
+        assert hard_coded == []
 
 
 class TestRestRequest:

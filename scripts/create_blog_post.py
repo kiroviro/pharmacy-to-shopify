@@ -7,9 +7,15 @@ Usage:
 """
 from __future__ import annotations
 
+import os
 import sys
 
 import requests
+
+# Add project root to path for imports
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+
+from src.shopify.api_client import ShopifyAPIClient
 
 ARTICLE_TITLE = "Пролетна настинка при деца: какво препоръча нашият лекар"
 ARTICLE_AUTHOR = "Виафарма"
@@ -87,7 +93,6 @@ def publish_article(
 
 def main() -> None:
     import argparse
-    import os
     from pathlib import Path
 
     from dotenv import load_dotenv
@@ -106,7 +111,7 @@ def main() -> None:
     if not shop or not token:
         print("Error: SHOPIFY_SHOP_URL and SHOPIFY_ACCESS_TOKEN must be set in .env")
         sys.exit(1)
-    base_url = f"https://{shop}/admin/api/2025-01"
+    base_url = f"https://{shop}/admin/api/{ShopifyAPIClient.API_VERSION}"
 
     # Read HTML file
     html_path = Path(args.html_file)

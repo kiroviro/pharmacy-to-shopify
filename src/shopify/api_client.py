@@ -66,7 +66,7 @@ class ShopifyAPIClient:
         result = client.graphql_request(query, variables)
     """
 
-    API_VERSION = "2025-01"
+    API_VERSION = "2026-10"
     MAX_RETRIES = 5
     RETRYABLE_STATUS_CODES = {429, 502, 503, 504}
 

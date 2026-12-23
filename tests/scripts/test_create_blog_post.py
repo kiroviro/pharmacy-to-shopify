@@ -10,7 +10,7 @@ from scripts.create_blog_post import (
     publish_article,
 )
 
-BASE_URL = "https://test-store.myshopify.com/admin/api/2025-01"
+BASE_URL = "https://test-store.myshopify.com/admin/api/2026-10"
 
 
 def _mock_session(get_json=None, post_json=None, status_code=200):
