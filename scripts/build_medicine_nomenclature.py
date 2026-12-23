@@ -34,7 +34,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 from src.common.credentials import load_shopify_credentials
 from src.shopify.api_client import ShopifyAPIClient
 
-PAGE_HANDLE = "nomenklatura-lekarstveni-produkti"
+PAGE_HANDLE = "medicinal-products"
 PAGE_TITLE = "Номенклатура на лекарствените продукти"
 INTRODUCTION = (
     "Лекарствени продукти без лекарско предписание, които аптеката предлага по интернет. "
