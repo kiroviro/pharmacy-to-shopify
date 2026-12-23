@@ -432,7 +432,7 @@ class TestCreateLiquidationCollection:
         creator.create_liquidation_collection()
         captured = capsys.readouterr()
         assert "[DRY RUN]" in captured.out
-        assert "Ликвидации" in captured.out
+        assert "Супер намаления" in captured.out
         assert "variant_compare_at_price" in captured.out
         assert "greater_than" in captured.out
         assert "likvidatsii" in captured.out
@@ -461,7 +461,7 @@ class TestCreateLiquidationCollection:
         assert len(post_calls) == 1
         sc = post_calls[0]["smart_collection"]
         assert sc["handle"] == "likvidatsii"
-        assert sc["title"] == "Ликвидации"
+        assert sc["title"] == "Супер намаления"
         rule = sc["rules"][0]
         assert rule["column"] == "variant_compare_at_price"
         assert rule["relation"] == "greater_than"
