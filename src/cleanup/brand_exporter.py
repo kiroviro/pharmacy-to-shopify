@@ -21,6 +21,8 @@ import os
 import shutil
 from collections import Counter, defaultdict
 
+from ..common.csv_utils import is_positive_price
+
 logger = logging.getLogger(__name__)
 
 DEFAULT_MAX_SIZE_MB = 14  # 14MB to stay safely under Shopify's 15MB limit
@@ -107,32 +109,41 @@ class BrandExporter:
 
     def _get_products_by_brand(
         self, selected_brands: set[str]
-    ) -> tuple[dict[str, list[dict]], list]:
+    ) -> tuple[dict[str, list[dict]], list, int]:
         """
         Load products grouped by brand.
 
+        A product without a price is left out together with its image rows:
+        Shopify would import it at 0.00.
+
         Returns:
-            Tuple of (products_by_brand dict, fieldnames list)
+            Tuple of (products_by_brand dict, fieldnames list, products skipped for no price)
         """
         products_by_brand = defaultdict(list)
         fieldnames = None
+        skipped_no_price = 0
 
         with open(self.input_csv, 'r', encoding='utf-8') as f:
             reader = csv.DictReader(f)
             fieldnames = reader.fieldnames
 
             current_brand = None
+            current_is_priced = False
 
             for row in reader:
                 title = row.get('Title', '').strip()
 
                 if title:  # Product row
                     current_brand = row.get('Vendor', '').strip() or '(No Brand)'
+                    current_is_priced = is_positive_price(row.get('Price'))
+                    if current_brand in selected_brands and not current_is_priced:
+                        skipped_no_price += 1
+                        logger.warning("Skipped (no price): %s", title[:60])
 
-                if current_brand in selected_brands:
+                if current_brand in selected_brands and current_is_priced:
                     products_by_brand[current_brand].append(row)
 
-        return products_by_brand, fieldnames
+        return products_by_brand, fieldnames, skipped_no_price
 
     def _estimate_brand_size(self, brand_rows: list[dict], fieldnames: list) -> int:
         """Estimate CSV size for a brand's rows (without header)."""
@@ -281,7 +292,7 @@ class BrandExporter:
         logger.info("Processing %d brands...", len(selected_brands))
 
         # Load all products by brand
-        products_by_brand, fieldnames = self._get_products_by_brand(selected_brands)
+        products_by_brand, fieldnames, skipped_no_price = self._get_products_by_brand(selected_brands)
 
         total_products = sum(
             1 for rows in products_by_brand.values()
@@ -368,7 +379,7 @@ class BrandExporter:
         # Print summary
         self._print_summary(
             selected_brands, total_products, chunks, file_stats,
-            copy_images, images_copied
+            copy_images, images_copied, skipped_no_price
         )
 
         return file_stats
@@ -381,6 +392,7 @@ class BrandExporter:
         file_stats: list[dict],
         copy_images: bool,
         images_copied: int,
+        skipped_no_price: int,
     ) -> None:
         """Print export summary to console."""
         print("\n" + "=" * 70)
@@ -388,6 +400,7 @@ class BrandExporter:
         print("=" * 70)
         print(f"  Total brands:      {len(selected_brands)}")
         print(f"  Total products:    {total_products}")
+        print(f"  Skipped, no price: {skipped_no_price}")
         print(f"  Files created:     {len(chunks)}")
         print(f"  Max file size:     {self.max_size_mb}MB")
         if copy_images and images_copied:

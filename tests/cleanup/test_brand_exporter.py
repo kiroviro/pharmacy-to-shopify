@@ -5,6 +5,11 @@ each brand's products together. Tests cover boundary conditions and edge
 cases that are classic pitfalls for bin-packing.
 """
 
+import contextlib
+import csv
+import io
+import re
+
 import pytest
 
 from src.cleanup.brand_exporter import BrandExporter
@@ -151,3 +156,31 @@ class TestEstimateBrandSize:
         exporter = _make_exporter()
         size = exporter._get_header_size(FIELDNAMES)
         assert size > 0
+
+
+def test_export_skips_products_without_price_and_counts_them(tmp_path):
+    """A product row with an empty or zero price would be imported at 0.00."""
+    columns = ["Title", "URL handle", "Vendor", "Price"]
+    raw_csv = tmp_path / "raw.csv"
+    with open(raw_csv, "w", newline="", encoding="utf-8") as f:
+        writer = csv.writer(f)
+        writer.writerow(columns)
+        writer.writerows([
+            ["Priced", "priced", "Brand A", "5.99"],
+            ["", "priced", "", ""],  # image row of a priced product stays
+            ["Empty price", "empty-price", "Brand A", ""],
+            ["", "empty-price", "", ""],  # image row goes with its product
+            ["Zero price", "zero-price", "Brand B", "0.00"],
+        ])
+    output_csv = tmp_path / "out" / "export.csv"
+    summary = io.StringIO()
+
+    with contextlib.redirect_stdout(summary):
+        BrandExporter(input_csv=str(raw_csv)).export(
+            all_brands=True, output_csv=str(output_csv), copy_images=False
+        )
+
+    with open(output_csv, encoding="utf-8") as f:
+        exported = [row["URL handle"] for row in csv.DictReader(f)]
+    assert exported == ["priced", "priced"]
+    assert re.search(r"Skipped, no price:\s+2\b", summary.getvalue())

@@ -4,7 +4,7 @@ import csv
 
 import pytest
 
-from src.common.csv_utils import configure_csv, iter_product_rows
+from src.common.csv_utils import configure_csv, is_positive_price, iter_product_rows
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -151,3 +151,23 @@ class TestIterProductRows:
         rows = list(iter_product_rows(csv_path))
 
         assert rows == []
+
+
+@pytest.mark.parametrize(
+    "value, expected",
+    [
+        ("5.99", True),
+        (" 12 ", True),
+        (0.01, True),
+        (None, False),
+        ("", False),
+        ("0", False),
+        ("0.00", False),
+        (0, False),
+        ("-1.00", False),
+        ("nan", False),
+        ("price on request", False),
+    ],
+)
+def test_is_positive_price(value, expected):
+    assert is_positive_price(value) is expected

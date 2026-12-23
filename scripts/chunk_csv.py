@@ -21,6 +21,11 @@ import os
 import sys
 from datetime import date
 
+# Add project root to path for imports
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+
+from src.common.csv_utils import is_positive_price
+
 # Default chunk size (products per file)
 DEFAULT_CHUNK_SIZE = 4000  # Conservative limit under Shopify's 5,000
 
@@ -82,6 +87,11 @@ def chunk_csv(
     # Don't forget last product
     if current_product:
         products.append(current_product)
+
+    # A product without a price would be imported at 0.00: leave it out
+    priced_products = [rows for rows in products if is_positive_price(rows[0].get("Price"))]
+    print(f"  Skipped, no price: {len(products) - len(priced_products)} products")
+    products = priced_products
 
     # Split into chunks
     chunks = []
