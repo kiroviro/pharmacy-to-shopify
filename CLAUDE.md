@@ -75,6 +75,7 @@ Beyond the 8 pipeline scripts above, grouped by function:
 | **Discount visibility** | `tag_discounted_products.py` | Tag products where compare_at > price with "Намаление"; run after every viapharma-pricing repricing |
 | | `create_sale_collection.py` | Create "Намаления" smart collection (tag-based rule) |
 | **Medicines** | `build_medicine_nomenclature.py` | Page `/pages/medicinal-products`: every product tagged "лекарство" and sold online, with its INN (metafield `custom.inn`, else the substance the description states). The tag is the one mark of a medicine: the theme, the discount tagger and viapharma-pricing read it |
+| | `find_untagged_medicines.py` | Lists active products without the tag "лекарство" that look like medicines (description, category "Хомеопатия", trade name in the Drug Agency register, fetched from bda.bg at run time or `--register <xlsx outside the repo>`). **Run it after every product import** (here or viapharma-pricing's new product import) and once a month when bda.bg publishes a new register. Dry run by default; `--apply --backup <file>` tags the "likely" ones (two signals) and clears their crossed-out price; a person decides the "check" ones. After tagging: fill `custom.inn`, run `tag_discounted_products.py`, then `build_medicine_nomenclature.py` |
 | **Shopify admin** | `chunk_csv.py` | Split large CSV into Shopify chunks; outputs to `output/YYYY.Mon.DD/export_NNN.csv` |
 | | `create_shopify_menus.py` | Build navigation menus via API |
 | | `configure_shopify_filters.py` | Set up storefront filters |
