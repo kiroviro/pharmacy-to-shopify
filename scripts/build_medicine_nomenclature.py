@@ -8,11 +8,12 @@ medicinal products it offers. This script reads the catalogue, keeps the
 medicines, takes the active substance stated in each description and
 writes one Shopify page with a table.
 
-A product counts as a medicine by the same rule as the theme
-(viapharma.us-theme/snippets/medicine-notice.liquid). Left out: products
-tagged "само-в-аптека" (not sold online) and products whose own title or
-description marks them as something else (supplement, medical device,
-"нелекарствен продукт"). When in doubt a product is left out and counted.
+A product counts as a medicine when it carries the tag "лекарство"
+(set by the medicine classification of 24.12.2026 from the supplier's
+catalogue and the register of the Drug Agency; the theme reads the same
+tag). Left out: products tagged "само-в-аптека" (not sold online). The
+INN is the product metafield custom.inn; a medicine without it gets the
+substance its description states.
 
 Usage:
     python scripts/build_medicine_nomenclature.py --dry-run   # Count only
@@ -46,17 +47,8 @@ MAX_INN_LENGTH = 600
 # The crawl left this marker where a long "Състав" text was cut; such a list is incomplete.
 CUT_MARKER = "рещ (като гореща напитка)"
 
-MEDICINE_TYPE = "Лекарства"
+MEDICINE_TAG = "лекарство"
 HOMEOPATHY_TAG = "Хомеопатия"
-MEDICINE_PHRASES = ("лекарствен продукт", "лекарственият продукт", "лекарствено средство")
-NOT_MEDICINE_PHRASES = ("хранителна добавка", "медицинско изделие", "не е лекарств")
-# Stricter than the theme: inflected forms, "нелекарствен", "а не лекарствено средство", devices by title.
-NOT_MEDICINE_TEXT = re.compile(
-    r"хранителн\w+ добавк\w+|медицинск\w+ издели\w+|нелекарствен\w*|\bне(?: е)? лекарств\w+"
-    r"|не се използва като лекарств\w+|козметич\w+ (?:продукт|средство)\b",
-    re.IGNORECASE,
-)
-DEVICE_TITLE = re.compile(r"инхалатор|апарат|\bуред|небулизатор|термометър", re.IGNORECASE)
 # A homeopathic single remedy: the whole title is a Latin stock name and a potency ("Arnica montana 9 ch").
 SINGLE_REMEDY = re.compile(r"^([A-Za-z][A-Za-z .()=-]*?)\s*\d+\s?(?:ch|сн|k|dh)?\s*$", re.IGNORECASE)
 
@@ -113,35 +105,15 @@ PRODUCTS_QUERY = """
 query($cursor: String) {
   products(first: 100, after: $cursor, query: "status:active") {
     pageInfo { hasNextPage endCursor }
-    edges { node { handle title productType tags status publishedAt descriptionHtml } }
+    edges { node { handle title tags status publishedAt descriptionHtml inn: metafield(namespace: "custom", key: "inn") { value } } }
   }
 }
 """
 
 
-def strip_tags(markup: str) -> str:
-    """Remove HTML tags the way Liquid's strip_html does: no spaces added."""
-    return re.sub(r"<[^>]*>", "", markup or "")
-
-
 def plain_text(markup: str) -> str:
     """Readable text of an HTML fragment: tags become spaces, entities are decoded."""
     return re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", markup or ""))).strip()
-
-
-def is_medicine(product_type: str, tags: list[str], description_html: str) -> bool:
-    """The theme's medicine rule (snippets/medicine-notice.liquid)."""
-    if product_type == MEDICINE_TYPE or HOMEOPATHY_TAG in tags:
-        return True
-    text = strip_tags(description_html).lower()
-    if any(phrase in text for phrase in NOT_MEDICINE_PHRASES):
-        return False
-    return any(phrase in text for phrase in MEDICINE_PHRASES)
-
-
-def marked_not_medicine(title: str, description_html: str) -> bool:
-    """The product's own title or description says it is not a medicine."""
-    return bool(DEVICE_TITLE.search(title) or NOT_MEDICINE_TEXT.search(plain_text(description_html)))
 
 
 def homeopathic_stock(title: str) -> str | None:
@@ -245,22 +217,24 @@ def _from_section(lines: list[str], homeopathic: bool) -> str | None:
     return result
 
 
-def nomenclature_rows(products: list[dict]) -> tuple[list[tuple[str, str, str | None]], list[str]]:
-    """Rows (trade name, handle, INN or homeopathic stock) sorted by trade name, and the titles left out as doubtful."""
-    rows, left_out = [], []
+def nomenclature_rows(products: list[dict]) -> list[tuple[str, str, str | None]]:
+    """Rows (trade name, handle, INN or homeopathic stock) of the medicines sold online, sorted by trade name."""
+    rows = []
     for product in products:
-        title, tags, description = product["title"].strip(), product["tags"], product["descriptionHtml"]
-        if product["status"] != "ACTIVE" or not product["publishedAt"] or PHARMACY_ONLY_TAG in tags:
+        title, tags = product["title"].strip(), product["tags"]
+        if product["status"] != "ACTIVE" or not product["publishedAt"]:
             continue
-        if not is_medicine(product["productType"], tags, description):
+        if MEDICINE_TAG not in tags or PHARMACY_ONLY_TAG in tags:
             continue
-        if marked_not_medicine(title, description):
-            left_out.append(title)
-            continue
+        recorded = (product.get("inn") or {}).get("value")
         homeopathic = HOMEOPATHY_TAG in tags
-        stated = (homeopathic and homeopathic_stock(title)) or extract_inn(description, homeopathic=homeopathic)
-        rows.append((title, product["handle"], stated))
-    return sorted(rows, key=lambda row: row[0].casefold()), sorted(left_out)
+        stated = (
+            recorded
+            or (homeopathic and homeopathic_stock(title))
+            or extract_inn(product["descriptionHtml"], homeopathic=homeopathic)
+        )
+        rows.append((title, product["handle"], stated or None))
+    return sorted(rows, key=lambda row: row[0].casefold())
 
 
 def page_html(rows: list[tuple[str, str, str | None]], generated_on: datetime.date) -> str:
@@ -280,7 +254,7 @@ def page_html(rows: list[tuple[str, str, str | None]], generated_on: datetime.da
 
 
 def fetch_products(client: ShopifyAPIClient) -> list[dict]:
-    """All active products with the fields the medicine rule needs."""
+    """All active products with their tags, description and recorded INN."""
     products, cursor = [], None
     while True:
         data = client.graphql_request(PRODUCTS_QUERY, {"cursor": cursor}, timeout=60)
@@ -315,9 +289,9 @@ def main() -> None:
 
     shop, token = load_shopify_credentials()[:2]
     with ShopifyAPIClient(shop, token) as client:
-        rows, left_out = nomenclature_rows(fetch_products(client))
+        rows = nomenclature_rows(fetch_products(client))
         missing = sum(1 for row in rows if row[2] is None)
-        print(f"Medicines: {len(rows)}; without a stated INN: {missing}; left out as doubtful: {len(left_out)}")
+        print(f"Medicines: {len(rows)}; without a stated INN: {missing}")
         if args.dry_run:
             return
         page = save_page(client, page_html(rows, datetime.date.today()), published=not args.hidden)

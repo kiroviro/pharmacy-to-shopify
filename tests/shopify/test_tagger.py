@@ -4,7 +4,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from src.shopify.tagger import DEEP_DISCOUNT_TAG, EXCLUDED_TAG, DiscountTagger
+from src.shopify.tagger import DEEP_DISCOUNT_TAG, EXCLUDED_TAGS, DiscountTagger
 
 MAIN_TAG = "Намаление"
 
@@ -171,17 +171,21 @@ def _product(prices: list[tuple], tags: list[str], number: int = 1) -> dict:
             id="no-longer-reduced",
         ),
         pytest.param([("abc", "80.00")], [], {}, id="unreadable-price"),
-        pytest.param([("100.00", "50.00")], [EXCLUDED_TAG], {}, id="excluded-never-tagged"),
-        pytest.param(
-            [("100.00", "50.00")],
-            [EXCLUDED_TAG, MAIN_TAG, DEEP_DISCOUNT_TAG],
-            {MAIN_TAG: "remove", DEEP_DISCOUNT_TAG: "remove"},
-            id="excluded-loses-tags",
-        ),
     ],
 )
 def test_tag_actions(prices, tags, expected):
     assert _tagger().tag_actions(_product(prices, tags)) == expected
+
+
+@pytest.mark.parametrize("excluded", EXCLUDED_TAGS)
+def test_medicines_and_pharmacy_only_products_carry_no_discount_tag(excluded):
+    """A medicine reduced by 50% gets neither tag and loses the ones it has (R33)."""
+    half_price = [("100.00", "50.00")]
+    assert _tagger().tag_actions(_product(half_price, [excluded])) == {}
+    assert _tagger().tag_actions(_product(half_price, [excluded, MAIN_TAG, DEEP_DISCOUNT_TAG])) == {
+        MAIN_TAG: "remove",
+        DEEP_DISCOUNT_TAG: "remove",
+    }
 
 
 def test_run_mutates_each_tag_separately():

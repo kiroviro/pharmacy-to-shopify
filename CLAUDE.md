@@ -62,7 +62,7 @@ discover_urls.py → bulk_extract.py → validate_crawl.py → cleanup_tags.py
 and discount visibility tooling. **Ongoing pricing and repricing** is managed by `viapharma-pricing`
 (Phoenix B2B wholesale prices, promos, cosmetics, new product import). After any viapharma-pricing
 repricing run, execute `scripts/tag_discounted_products.py` here to sync the "Намаление" tag.
-The same run keeps the tag "Намаление 20+" (a variant reduced by 20% or more; products tagged "само-в-аптека" get neither tag): it feeds the smart collection `namaleniya-20` and the home page row "Намаления над 20%". Nothing runs the script on a schedule.
+The same run keeps the tag "Намаление 20+" (a variant reduced by 20% or more; products tagged "само-в-аптека" or "лекарство" get neither tag and lose the ones they have): it feeds the smart collection `namaleniya-20` and the home page row "Намаления над 20%". Nothing runs the script on a schedule.
 
 ## Scripts
 
@@ -74,6 +74,7 @@ Beyond the 8 pipeline scripts above, grouped by function:
 | | `price_monitor.py` | Ongoing price change detection |
 | **Discount visibility** | `tag_discounted_products.py` | Tag products where compare_at > price with "Намаление"; run after every viapharma-pricing repricing |
 | | `create_sale_collection.py` | Create "Намаления" smart collection (tag-based rule) |
+| **Medicines** | `build_medicine_nomenclature.py` | Page `/pages/medicinal-products`: every product tagged "лекарство" and sold online, with its INN (metafield `custom.inn`, else the substance the description states). The tag is the one mark of a medicine: the theme, the discount tagger and viapharma-pricing read it |
 | **Shopify admin** | `chunk_csv.py` | Split large CSV into Shopify chunks; outputs to `output/YYYY.Mon.DD/export_NNN.csv` |
 | | `create_shopify_menus.py` | Build navigation menus via API |
 | | `configure_shopify_filters.py` | Set up storefront filters |

@@ -5,7 +5,7 @@ Tag discounted products in Shopify.
 Scans all products and adds/removes a "Намаление" tag based on whether
 any variant has compare_at_price > price, and a "Намаление 20+" tag based on
 whether any variant is reduced by 20% or more. Products tagged
-"само-в-аптека" get neither tag.
+"само-в-аптека" or "лекарство" get neither tag.
 
 Usage:
     python scripts/tag_discounted_products.py              # Tag products

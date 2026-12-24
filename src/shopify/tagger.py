@@ -45,7 +45,11 @@ BATCH_SIZE = 10  # mutations per GraphQL request
 
 DEEP_DISCOUNT_TAG = "Намаление 20+"
 DEEP_DISCOUNT_MIN = Decimal("0.20")  # (compare_at - price) / compare_at
-EXCLUDED_TAG = "само-в-аптека"  # pharmacy-only products carry no discount tag
+PHARMACY_ONLY_TAG = "само-в-аптека"
+MEDICINE_TAG = "лекарство"
+# A medicine is never shown as reduced: a price promotion of a medicine is advertising
+# (ЗЛПХМ чл. 244, ал. 1; чл. 246, ал. 4). Pharmacy-only products are not sold online at all.
+EXCLUDED_TAGS = (PHARMACY_ONLY_TAG, MEDICINE_TAG)
 
 
 class DiscountTagger:
@@ -55,7 +59,7 @@ class DiscountTagger:
     A product is "discounted" if any variant has
     compare_at_price > price (and compare_at_price > 0). It also gets
     DEEP_DISCOUNT_TAG if any variant is reduced by DEEP_DISCOUNT_MIN or more.
-    A product tagged EXCLUDED_TAG gets neither tag and loses the ones it has.
+    A product tagged with one of EXCLUDED_TAGS gets neither tag and loses the ones it has.
 
     Usage:
         tagger = DiscountTagger(shop="store", access_token="shpat_xxx")
@@ -113,7 +117,8 @@ class DiscountTagger:
             a tag that is already correct is left out.
         """
         current = product.get("tags", [])
-        discount = Decimal(0) if EXCLUDED_TAG in current else self._max_discount(product)
+        excluded = any(tag in current for tag in EXCLUDED_TAGS)
+        discount = Decimal(0) if excluded else self._max_discount(product)
         wanted = {
             self.tag: discount > 0,
             DEEP_DISCOUNT_TAG: discount >= DEEP_DISCOUNT_MIN,

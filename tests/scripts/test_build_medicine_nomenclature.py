@@ -9,8 +9,6 @@ from scripts.build_medicine_nomenclature import (
     PAGE_HANDLE,
     extract_inn,
     homeopathic_stock,
-    is_medicine,
-    marked_not_medicine,
     nomenclature_rows,
     page_html,
     save_page,
@@ -116,41 +114,6 @@ def test_extract_inn_wants_a_potency_for_homeopathy(lines, expected):
 
 
 @pytest.mark.parametrize(
-    ("product_type", "tags", "description", "expected"),
-    [
-        ("Лекарства", [], "", True),
-        ("Лечение и здраве", ["Хомеопатия"], "<p>хранителна добавка</p>", True),
-        ("Лечение и здраве", [], "<p>Това е <b>Лекарствен продукт</b>.</p>", True),
-        ("Лечение и здраве", [], "<p>Лекарственият продукт се приема</p>", True),
-        ("Лечение и здраве", [], "<p>лекарствено средство</p>", True),
-        ("Лечение и здраве", [], "<p>Хранителна добавка, не лекарствен продукт</p>", False),
-        ("Лечение и здраве", [], "<p>Медицинско изделие. лекарствен продукт</p>", False),
-        ("Лечение и здраве", [], "<p>Продуктът не е лекарство. лекарствен продукт</p>", False),
-        ("Лечение и здраве", [], "<p>Капсули с магнезий</p>", False),
-    ],
-)
-def test_is_medicine_follows_theme_rule(product_type, tags, description, expected):
-    assert is_medicine(product_type, tags, description) is expected
-
-
-@pytest.mark.parametrize(
-    ("title", "description", "expected"),
-    [
-        ("Нурофен таблетки х12", "<p>Лекарствен продукт без рецепта.</p>", False),
-        ("Куул пач лепенки х6", "<p>Нелекарствен продукт, лесен за употреба.</p>", True),
-        ("Креатин прах", "<p>Този продукт е добавка, а не лекарствено средство.</p>", True),
-        ("Клеева тинктура", "<p>Продуктът да не се използва като лекарствено средство.</p>", True),
-        ("Вируксан прах", "<p>Лекарствен продукт. Хранителната добавка не е заместител на храненето.</p>", True),
-        ("Капки за очи", "<p>Продуктът е медицинско изделие.</p>", True),
-        ("Инхалатор компресорен", "<p>Нисък разход на лекарствен продукт.</p>", True),
-        ("Глицерин 85%", "<p>Лекарствен продукт. Съставка в козметични продукти.</p>", False),
-    ],
-)
-def test_marked_not_medicine(title, description, expected):
-    assert marked_not_medicine(title, description) is expected
-
-
-@pytest.mark.parametrize(
     ("title", "expected"),
     [
         ("Hepar sulfuris calcar 15 ch", "Hepar sulfuris calcar"),
@@ -169,33 +132,32 @@ def product(title, **overrides):
     base = {
         "title": title,
         "handle": title.lower(),
-        "productType": "Лекарства",
-        "tags": [],
+        "tags": ["лекарство"],
         "status": "ACTIVE",
         "publishedAt": "2026-01-01T00:00:00Z",
         "descriptionHtml": composition("Съдържа: ибупрофен 400 mg"),
+        "inn": None,
     }
     return {**base, **overrides}
 
 
-def test_rows_keep_sold_medicines_sorted():
+def test_rows_are_the_tagged_medicines_sold_online_sorted():
     products = [
         product("Нурофен"),
         product("аспирин", descriptionHtml="<p>без състав</p>"),
+        product("Волтарен", inn={"value": "Diclofenac"}),
         product("Draft", status="DRAFT"),
         product("Hidden", publishedAt=None),
-        product("Rx", tags=["само-в-аптека"]),
-        product("Vitamin", productType="Витамини и минерали"),
-        product("Инхалатор"),
-        product("Arnica montana 9 ch", tags=["Хомеопатия"], descriptionHtml="<p>Растителен произход</p>"),
+        product("Rx", tags=["лекарство", "само-в-аптека"]),
+        product("Лекарствен продукт по описание", tags=[], descriptionHtml="<p>Лекарствен продукт.</p>"),
+        product("Arnica montana 9 ch", tags=["лекарство", "Хомеопатия"], descriptionHtml="<p>Растителен произход</p>"),
     ]
-    rows, left_out = nomenclature_rows(products)
-    assert rows == [
+    assert nomenclature_rows(products) == [
         ("Arnica montana 9 ch", "arnica montana 9 ch", "Arnica montana"),
         ("аспирин", "аспирин", None),
+        ("Волтарен", "волтарен", "Diclofenac"),
         ("Нурофен", "нурофен", "ибупрофен"),
     ]
-    assert left_out == ["Инхалатор"]
 
 
 def test_page_shows_link_date_and_dash():
