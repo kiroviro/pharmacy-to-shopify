@@ -279,7 +279,7 @@ For more control, generate a daily report without auto-updating:
 
 ```bash
 # Add to crontab (generate report daily at 3 AM)
-0 3 * * * cd /Users/kiril/IdeaProjects/pharmacy-to-shopify && python3 scripts/price_sync.py --output output/price_updates_$(date +\%Y\%m\%d).csv >> logs/price_check.log 2>&1
+0 3 * * * cd /Users/kiril/IdeaProjects/viapharma/pharmacy-to-shopify && python3 scripts/price_sync.py --output output/price_updates_$(date +\%Y\%m\%d).csv >> logs/price_check.log 2>&1
 ```
 
 Then manually review and import the CSV when ready.
